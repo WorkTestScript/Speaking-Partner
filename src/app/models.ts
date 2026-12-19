@@ -1,0 +1,94 @@
+export type Provider = 'gemini' | 'groq' | 'openrouter';
+export interface Model {
+  id: string;
+  provider: Provider;
+  label: string;
+}
+export interface Settings {
+  keys: Record<Provider, string>;
+  model: string;
+  voice: string;
+  autoSpeak: boolean;
+  ttsSpeed: number;
+  ttsPitch: number;
+  fallback: string[];
+}
+export interface Message {
+  role: 'user' | 'assistant';
+  text: string;
+  correction?: Report;
+}
+export interface Report {
+  original: string;
+  corrected: string;
+  explanations: string[];
+  feedback: string;
+}
+export interface Reply {
+  analysis: Report;
+  conversation: { message: string };
+}
+export interface Session {
+  topic: string;
+  role: string;
+  level: string;
+  responseLength: 'short' | 'medium' | 'long';
+  responseStyle: 'casual' | 'neutral' | 'formal';
+  messages: Message[];
+  report: Report | null;
+}
+export function hydrateCorrections(session: Session): Session {
+  session.responseLength ??= DEFAULT_SESSION.responseLength;
+  session.responseStyle ??= DEFAULT_SESSION.responseStyle;
+  const report = session.report;
+  if (report) {
+    const message = [...session.messages].reverse().find(
+      (item) => item.role === 'user' && item.text === report.original,
+    );
+    if (message && !message.correction) message.correction = report;
+  }
+  return session;
+}
+export const MODELS: Model[] = [
+  { id: 'gemini-3.1-flash-lite', provider: 'gemini', label: 'Gemini 3.1 Flash-Lite' },
+  { id: 'openai/gpt-oss-20b', provider: 'groq', label: 'Groq · GPT-OSS 20B' },
+  { id: 'openrouter/free', provider: 'openrouter', label: 'OpenRouter · Free router' },
+];
+export const VOICES = [
+  'af_heart',
+  'af_bella',
+  'af_sarah',
+  'am_michael',
+  'am_fenrir',
+  'bf_emma',
+  'bm_george',
+];
+export const DEFAULT_SETTINGS: Settings = {
+  keys: { gemini: '', groq: '', openrouter: '' },
+  model: 'demo',
+  voice: 'af_heart',
+  autoSpeak: false,
+  ttsSpeed: 1,
+  ttsPitch: 0,
+  fallback: ['gemini-3.1-flash-lite', 'openai/gpt-oss-20b', 'openrouter/free'],
+};
+export function migrateSettings(saved: Partial<Settings>): Settings {
+  const replaceLegacyModel = (id: string) =>
+    id === 'llama-3.3-70b-versatile' ? 'openai/gpt-oss-20b' : id;
+  return {
+    ...structuredClone(DEFAULT_SETTINGS),
+    ...saved,
+    keys: { ...DEFAULT_SETTINGS.keys, ...saved.keys },
+    model: replaceLegacyModel(saved.model ?? DEFAULT_SETTINGS.model),
+    fallback: [...new Set((saved.fallback ?? DEFAULT_SETTINGS.fallback).map(replaceLegacyModel))],
+  };
+}
+export const DEFAULT_SESSION: Session = {
+  topic: 'Travel and everyday adventures',
+  role: 'Friendly travel agent',
+  level: 'B2',
+  responseLength: 'short',
+  responseStyle: 'casual',
+  messages: [],
+  report: null,
+};
