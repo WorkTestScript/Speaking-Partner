@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["src/app/asr-runtime.spec.ts"],
+  "sourcesContent": ["describe('Local speech runtime', () => {\n  it('initializes the bundled WASM engine', async () => {\n    const worker = new Worker(new URL('../testing/asr-runtime.worker', import.meta.url), { type: 'module' });\n    try {\n      const result = await new Promise<string>((resolve, reject) => {\n        worker.onmessage = event => resolve(event.data);\n        worker.onerror = () => reject(new Error('Speech runtime worker failed.'));\n        worker.postMessage('start');\n      });\n      expect(result).toBe('ready');\n    } finally {\n      worker.terminate();\n    }\n  }, 60000);\n});\n"],
+  "mappings": ";;;;;AAAA,SAAS,wBAAwB,MAAK;AACpC,KAAG,uCAAuC,MAAW;AACnD,UAAM,SAAS,IAAI,OAAO,IAAI,IAAG,sBAAkC,YAAY,GAAG,GAAG,EAAE,MAAM,SAAQ,CAAE;AACvG,QAAI;AACF,YAAM,SAAS,MAAM,IAAI,QAAgB,CAAC,SAAS,WAAU;AAC3D,eAAO,YAAY,WAAS,QAAQ,MAAM,IAAI;AAC9C,eAAO,UAAU,MAAM,OAAO,IAAI,MAAM,+BAA+B,CAAC;AACxE,eAAO,YAAY,OAAO;MAC5B,CAAC;AACD,aAAO,MAAM,EAAE,KAAK,OAAO;IAC7B;AACE,aAAO,UAAS;IAClB;EACF,IAAG,GAAK;AACV,CAAC;",
+  "names": []
+}

@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["src/app/models.spec.ts"],
+  "sourcesContent": ["import { migrateSettings } from './models';\n\ndescribe('Saved model settings', () => {\n  it('migrates the retired Groq model in the selection and fallback order', () => {\n    const settings = migrateSettings({\n      model: 'llama-3.3-70b-versatile',\n      fallback: ['llama-3.3-70b-versatile', 'openrouter/free'],\n      keys: { gemini: '', groq: 'test', openrouter: '' },\n    });\n    expect(settings.model).toBe('openai/gpt-oss-20b');\n    expect(settings.fallback).toEqual(['openai/gpt-oss-20b', 'openrouter/free']);\n    expect(settings.keys.groq).toBe('test');\n  });\n});\n"],
+  "mappings": ";;;;;;;AAAA;AAEA,SAAS,wBAAwB,MAAK;AACpC,KAAG,uEAAuE,MAAK;AAC7E,UAAM,WAAW,gBAAgB;MAC/B,OAAO;MACP,UAAU,CAAC,2BAA2B,iBAAiB;MACvD,MAAM,EAAE,QAAQ,IAAI,MAAM,QAAQ,YAAY,GAAE;KACjD;AACD,WAAO,SAAS,KAAK,EAAE,KAAK,oBAAoB;AAChD,WAAO,SAAS,QAAQ,EAAE,QAAQ,CAAC,sBAAsB,iBAAiB,CAAC;AAC3E,WAAO,SAAS,KAAK,IAAI,EAAE,KAAK,MAAM;EACxC,CAAC;AACH,CAAC;",
+  "names": []
+}

@@ -1,0 +1,24 @@
+/* src/styles.scss */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  font-family:
+    Inter,
+    Segoe UI,
+    Arial,
+    sans-serif;
+  background: #f4f6f5;
+}
+body {
+  font-size: 15px;
+}
+a {
+  color: inherit;
+}
+
+/* angular:styles/global:styles */
+/*# sourceMappingURL=styles.css.map */
