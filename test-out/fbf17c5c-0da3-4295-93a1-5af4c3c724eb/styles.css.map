@@ -1,7 +1,0 @@
-{
-  "version": 3,
-  "sources": ["src/styles.scss"],
-  "sourcesContent": ["* {\n  box-sizing: border-box;\n}\nhtml,\nbody {\n  margin: 0;\n  min-height: 100%;\n  font-family:\n    Inter,\n    Segoe UI,\n    Arial,\n    sans-serif;\n  background: #f4f6f5;\n}\nbody {\n  font-size: 15px;\n}\na {\n  color: inherit;\n}\n"],
-  "mappings": ";AAAA;AACE,cAAA;;AAEF;AAAA;AAEE,UAAA;AACA,cAAA;AACA;IACE,KAAA;IAAA,MAAA,EAAA;IAAA,KAAA;IAAA;AAIF,cAAA;;AAEF;AACE,aAAA;;AAEF;AACE,SAAA;;",
-  "names": []
-}

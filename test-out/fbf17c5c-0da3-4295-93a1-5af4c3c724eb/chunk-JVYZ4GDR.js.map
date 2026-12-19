@@ -1,7 +1,0 @@
-{
-  "version": 3,
-  "sources": ["src/app/speech-cache.ts"],
-  "sourcesContent": ["export interface SpeechAudio {\n  samples: Float32Array;\n  sampleRate: number;\n}\n\nexport class SpeechCache {\n  private entries = new Map<string, SpeechAudio>();\n\n  private key(text: string, voice: string, speed: number, pitch: number) {\n    return JSON.stringify([text, voice, speed, pitch]);\n  }\n\n  get(text: string, voice: string, speed: number, pitch: number) {\n    return this.entries.get(this.key(text, voice, speed, pitch));\n  }\n\n  put(text: string, voice: string, speed: number, pitch: number, audio: SpeechAudio) {\n    const key = this.key(text, voice, speed, pitch);\n    if (this.entries.has(key)) return;\n    this.entries.set(key, audio);\n    if (this.entries.size > 3) this.entries.delete(this.entries.keys().next().value!);\n  }\n\n  clear() {\n    this.entries.clear();\n  }\n}\n"],
-  "mappings": ";;;;;AAKA,IAAa;AAAb;;;AAAM,IAAO,cAAP,MAAkB;MACd,UAAU,oBAAI,IAAG;MAEjB,IAAI,MAAc,OAAe,OAAe,OAAa;AACnE,eAAO,KAAK,UAAU,CAAC,MAAM,OAAO,OAAO,KAAK,CAAC;MACnD;MAEA,IAAI,MAAc,OAAe,OAAe,OAAa;AAC3D,eAAO,KAAK,QAAQ,IAAI,KAAK,IAAI,MAAM,OAAO,OAAO,KAAK,CAAC;MAC7D;MAEA,IAAI,MAAc,OAAe,OAAe,OAAe,OAAkB;AAC/E,cAAM,MAAM,KAAK,IAAI,MAAM,OAAO,OAAO,KAAK;AAC9C,YAAI,KAAK,QAAQ,IAAI,GAAG;AAAG;AAC3B,aAAK,QAAQ,IAAI,KAAK,KAAK;AAC3B,YAAI,KAAK,QAAQ,OAAO;AAAG,eAAK,QAAQ,OAAO,KAAK,QAAQ,KAAI,EAAG,KAAI,EAAG,KAAM;MAClF;MAEA,QAAK;AACH,aAAK,QAAQ,MAAK;MACpB;;;;",
-  "names": []
-}
