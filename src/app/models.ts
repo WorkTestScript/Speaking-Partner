@@ -5,9 +5,13 @@ export interface Model {
   label: string;
 }
 export interface Settings {
+  language: 'en' | 'uk';
+  reportsEnabled: boolean;
   keys: Record<Provider, string>;
   model: string;
   voice: string;
+  asrEngine: 'local' | 'browser';
+  ttsEngine: 'kokoro' | 'google';
   autoSpeak: boolean;
   ttsSpeed: number;
   ttsPitch: number;
@@ -23,6 +27,11 @@ export interface Report {
   corrected: string;
   explanations: string[];
   feedback: string;
+}
+export interface ReportHistoryItem {
+  report: Report;
+  topic: string;
+  createdAt: number | null;
 }
 export interface Reply {
   analysis: Report;
@@ -64,21 +73,30 @@ export const VOICES = [
   'bm_george',
 ];
 export const DEFAULT_SETTINGS: Settings = {
+  language: 'en',
+  reportsEnabled: true,
   keys: { gemini: '', groq: '', openrouter: '' },
   model: 'demo',
   voice: 'af_heart',
+  asrEngine: 'browser',
+  ttsEngine: 'google',
   autoSpeak: false,
   ttsSpeed: 1,
   ttsPitch: 0,
   fallback: ['gemini-3.1-flash-lite', 'openai/gpt-oss-20b', 'openrouter/free'],
 };
 export function migrateSettings(saved: Partial<Settings>): Settings {
+  const { localAutoPunctuation: _legacyPunctuation, ...current } = saved as Partial<Settings> & { localAutoPunctuation?: boolean };
   const replaceLegacyModel = (id: string) =>
     id === 'llama-3.3-70b-versatile' ? 'openai/gpt-oss-20b' : id;
   return {
     ...structuredClone(DEFAULT_SETTINGS),
-    ...saved,
+    ...current,
+    language: saved.language === 'uk' ? 'uk' : 'en',
+    reportsEnabled: saved.reportsEnabled !== false,
     keys: { ...DEFAULT_SETTINGS.keys, ...saved.keys },
+    asrEngine: saved.asrEngine === 'local' ? 'local' : 'browser',
+    ttsEngine: saved.ttsEngine === 'kokoro' ? 'kokoro' : 'google',
     model: replaceLegacyModel(saved.model ?? DEFAULT_SETTINGS.model),
     fallback: [...new Set((saved.fallback ?? DEFAULT_SETTINGS.fallback).map(replaceLegacyModel))],
   };

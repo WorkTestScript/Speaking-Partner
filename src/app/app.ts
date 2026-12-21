@@ -1,4 +1,4 @@
-import { AfterViewChecked, Component, ElementRef, inject, NgZone, OnInit, signal, ViewChild } from '@angular/core';
+import { AfterViewChecked, Component, ElementRef, inject, NgZone, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   DEFAULT_SESSION,
@@ -6,6 +6,7 @@ import {
   hydrateCorrections,
   MODELS,
   Provider,
+  ReportHistoryItem,
   Session,
   Settings,
   VOICES,
@@ -14,15 +15,16 @@ import { StorageService } from './storage.service';
 import { LlmService } from './llm.service';
 import { SpeechService } from './speech.service';
 import { WordDiffPipe } from './word-diff.pipe';
-import { DICTATION_HELP, DictationFormatter } from './dictation-formatter';
+import { TranslatePipe } from './i18n';
+import { addMissingPunctuation, DictationFormatter, localPunctuationSuffix, localSpeechWords, PUNCTUATION_COMMANDS, trailingVoiceAction, transcriptAfterAnchor } from './dictation-formatter';
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, WordDiffPipe],
+  imports: [FormsModule, WordDiffPipe, TranslatePipe],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
-export class App implements OnInit, AfterViewChecked {
+export class App implements OnInit, AfterViewChecked, OnDestroy {
   private storage = inject(StorageService);
   private llm = inject(LlmService);
   private zone = inject(NgZone);
@@ -31,15 +33,50 @@ export class App implements OnInit, AfterViewChecked {
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   models = MODELS;
   voices = VOICES;
-  dictationHelp = DICTATION_HELP;
+  get punctuationCommands() {
+    return this.settings.language === 'uk' ? [
+      { label: 'Punctuation', items: [['.', 'крапка'], [',', 'кома'], ['?', 'знак питання'],
+        ['!', 'знак оклику'], [':', 'двокрапка'], [';', 'крапка з комою'], ['…', 'три крапки']] },
+      { label: 'Symbols', items: [["'", 'апостроф'], ['-', 'дефіс'], ['—', 'тире'], ['/', 'скісна риска'],
+        ['( )', 'відкрити дужки / закрити дужки'], ['“ ”', 'відкрити лапки / закрити лапки']] },
+    ] : PUNCTUATION_COMMANDS;
+  }
+  get actionCommands() { return this.settings.language === 'uk' ? [
+    { command: 'надіслати', description: 'Send your message' },
+    { command: 'очистити', description: 'Clear the input' },
+    { command: 'стоп', description: 'Stop the microphone' },
+  ] : [
+    { command: 'send', description: 'Send your message' },
+    { command: 'clean', description: 'Clear the input' },
+    { command: 'stop', description: 'Stop the microphone' },
+  ]; }
+  setLanguage(language: Settings['language']) {
+    if (language === this.settings.language || this.busy) return;
+    this.handsFree.set(false);
+    clearTimeout(this.resumeMicTimer);
+    if (this.recording) this.stopMicrophone();
+    this.stopAudio();
+    this.settings.language = language;
+    document.documentElement.lang = language;
+    void this.updateSettings();
+  }
+  toggleReports() {
+    if (this.busy) return;
+    this.settings.reportsEnabled = !this.settings.reportsEnabled;
+    void this.updateSettings();
+  }
   providers: { id: Provider; label: string; url: string }[] = [
     { id: 'gemini', label: 'Gemini', url: 'https://aistudio.google.com/app/apikey' },
     { id: 'groq', label: 'Groq', url: 'https://console.groq.com/keys' },
     { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/settings/keys' },
   ];
-  input = '';
+  private inputState = signal('');
+  get input() { return this.inputState(); }
+  set input(value: string) { this.inputState.set(value); }
   modal = false;
   historyOpen = false;
+  reportHistoryOpen = false;
+  reportHistory: ReportHistoryItem[] = [];
   notice: { title: string; message: string; confirmLabel: string; cancelLabel?: string } | null = null;
   private noticeResolve?: (value: boolean) => void;
   private noticeFocus?: HTMLElement;
@@ -49,8 +86,16 @@ export class App implements OnInit, AfterViewChecked {
   history: Session[] = [];
   visibleKeys = new Set<Provider>();
   busy = false;
-  recording = false;
-  speechStatus = '';
+  private recordingState = signal(false);
+  micReady = signal(false);
+  handsFree = signal(false);
+  private resumeMicTimer?: ReturnType<typeof setTimeout>;
+  get recording() { return this.recordingState(); }
+  set recording(value: boolean) { this.recordingState.set(value); }
+  private speechStatusState = signal('');
+  speechError = signal('');
+  get speechStatus() { return this.speechStatusState(); }
+  set speechStatus(value: string) { this.speechStatusState.set(value); }
   private playingMessageState = signal<number | null>(null);
   get playingMessage() { return this.playingMessageState(); }
   set playingMessage(value: number | null) { this.playingMessageState.set(value); }
@@ -63,7 +108,14 @@ export class App implements OnInit, AfterViewChecked {
   private dictation?: DictationFormatter;
   private dictationPrefix = '';
   private dictationRaw = '';
+  private dictationAnchor = '';
+  private localTranscript = '';
+  private punctuationTimer?: ReturnType<typeof setTimeout>;
+  private punctuationAnchor = '';
+  private punctuationDraft = '';
+  private commandTimer?: ReturnType<typeof setTimeout>;
   private speechAttempt = 0;
+  private settingsWrite: Promise<void> = Promise.resolve();
   private openNotice(notice: NonNullable<App['notice']>): Promise<boolean> {
     if (this.notice) return Promise.resolve(false);
     this.noticeFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
@@ -94,16 +146,26 @@ export class App implements OnInit, AfterViewChecked {
     }
   }
   @ViewChild('messageList') private messageList?: ElementRef<HTMLElement>;
-  private lastScrolledMessage?: Session['messages'][number];
+  @ViewChild('composerInput') private composerInput?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('sendButton') private sendButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('conversationPanel') private conversationPanel?: ElementRef<HTMLElement>;
   private lastScrolledList?: HTMLElement;
+  private lastMessageCount = 0;
+  private stickToLatest = true;
+
+  trackMessageScroll(event: Event) {
+    const list = event.currentTarget as HTMLElement;
+    this.stickToLatest = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  }
 
   ngAfterViewChecked() {
     const list = this.messageList?.nativeElement;
-    const last = this.session.messages.at(-1);
-    if (list && last && (last !== this.lastScrolledMessage || list !== this.lastScrolledList)) {
+    const count = this.session.messages.length;
+    if (list && (list !== this.lastScrolledList || (count > this.lastMessageCount && this.stickToLatest))) {
       list.scrollTop = list.scrollHeight;
     }
-    this.lastScrolledMessage = last;
+    if (!list) this.stickToLatest = true;
+    this.lastMessageCount = count;
     this.lastScrolledList = list;
   }
   async ngOnInit() {
@@ -117,6 +179,7 @@ export class App implements OnInit, AfterViewChecked {
       this.storage.session(),
     ]);
     hydrateCorrections(this.session);
+    document.documentElement.lang = this.settings.language;
     this.ready = true;
   }
   toggleSetup() {
@@ -141,7 +204,7 @@ export class App implements OnInit, AfterViewChecked {
     try {
       await Promise.all([
         this.storage.write('session', this.session),
-        this.storage.write('settings', this.settings),
+        this.saveSettings(),
       ]);
     } catch {
       this.error = 'Local storage is unavailable. Changes may not be saved.';
@@ -158,11 +221,39 @@ export class App implements OnInit, AfterViewChecked {
   async updateSettings() {
     if (!this.availableModels.some((m) => m.id === this.settings.model))
       this.settings.model = 'demo';
-    try {
-      await this.storage.write('settings', structuredClone(this.settings));
-    } catch {
-      this.error = 'Settings could not be saved in this browser.';
+    await this.saveSettings();
+  }
+  private saveSettings() {
+    const snapshot = structuredClone(this.settings);
+    this.settingsWrite = this.settingsWrite
+      .catch(() => {})
+      .then(() => this.storage.write('settings', snapshot))
+      .catch(() => { this.error = 'Settings could not be saved in this browser.'; });
+    return this.settingsWrite;
+  }
+  changeTtsEngine(event: Event) {
+    const value = (event.target as HTMLSelectElement).value;
+    if (value === 'kokoro' || value === 'google') this.setTtsEngine(value);
+  }
+  changeKokoroVoice(event: Event) {
+    const value = (event.target as HTMLSelectElement).value;
+    if (this.voices.includes(value)) {
+      this.settings.voice = value;
+      void this.updateSettings();
     }
+  }
+  setAsrEngine(engine: Settings['asrEngine']) {
+    if (engine !== 'local' && engine !== 'browser') return;
+    if (this.recording && this.settings.asrEngine !== engine) this.stopMicrophone();
+    this.settings.asrEngine = engine;
+    void this.updateSettings();
+    this.resumeHandsFree();
+  }
+  setTtsEngine(engine: Settings['ttsEngine']) {
+    if (engine !== 'kokoro' && engine !== 'google') return;
+    if (this.settings.ttsEngine !== engine) this.stopAudio();
+    this.settings.ttsEngine = engine;
+    void this.updateSettings();
   }
   toggleKey(id: Provider) {
     if (this.visibleKeys.has(id)) this.visibleKeys.delete(id);
@@ -180,11 +271,17 @@ export class App implements OnInit, AfterViewChecked {
     ];
     void this.updateSettings();
   }
+  onComposerEnter(event: Event) {
+    if (!(event instanceof KeyboardEvent)) return;
+    if (event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (!this.busy && this.input.trim()) void this.send();
+  }
   async send() {
     if (this.busy) return;
     if (this.recording) this.stopMicrophone();
     const text = this.input.trim();
-    if (!text) return;
+    if (!text) { this.resumeHandsFree(); return; }
     this.error = '';
     this.status = '';
     this.busy = true;
@@ -193,22 +290,38 @@ export class App implements OnInit, AfterViewChecked {
     try {
       const result = await this.llm.reply(request, this.settings);
       request.messages.push({ role: 'assistant', text: result.reply.conversation.message });
-      request.report = { ...result.reply.analysis, original: text };
-      request.messages[request.messages.length - 2].correction = request.report;
+      request.report = this.settings.reportsEnabled ? { ...result.reply.analysis, original: text } : null;
+      if (request.report) request.messages[request.messages.length - 2].correction = request.report;
       this.session = request;
       this.input = '';
       this.status = result.model;
+      try {
+        if (request.report) await this.storage.addReport({ report: request.report, topic: request.topic, createdAt: Date.now() });
+      } catch {
+        this.error = 'The report could not be saved to report history.';
+      }
       await this.persist();
       if (this.settings.autoSpeak) void this.speak();
     } catch (e) {
       this.error = e instanceof Error ? e.message : 'Could not send message.';
     } finally {
       this.busy = false;
+      this.resumeHandsFree();
+      requestAnimationFrame(() => {
+        const current = document.activeElement;
+        if (!this.busy && !this.modal && !this.notice && !this.historyOpen && !this.reportHistoryOpen &&
+          (current === document.body || current === this.sendButton?.nativeElement ||
+            current === this.composerInput?.nativeElement)) {
+          this.composerInput?.nativeElement.focus({ preventScroll: true });
+        }
+      });
     }
   }
   async speak(index = this.session.messages.map((m) => m.role).lastIndexOf('assistant')) {
     const message = this.session.messages[index];
     if (!message || message.role !== 'assistant' || !message.text) return;
+    if (this.recording) this.stopMicrophone();
+    this.speechError.set('');
     const attempt = ++this.speechAttempt;
     this.playingMessage = index;
     try {
@@ -220,17 +333,25 @@ export class App implements OnInit, AfterViewChecked {
         this.settings.ttsPitch,
         () => {
           this.zone.run(() => {
-            if (attempt === this.speechAttempt) this.playingMessage = null;
+            if (attempt === this.speechAttempt) {
+              this.playingMessage = null;
+              this.resumeHandsFree();
+            }
           });
         },
+        this.settings.ttsEngine,
+        this.settings.language,
       );
     } catch (e) {
       if (attempt === this.speechAttempt) this.playingMessage = null;
       if (attempt === this.speechAttempt && !(e instanceof DOMException && e.name === 'AbortError')) {
-        this.error = 'Could not generate audio. Check your connection and try again.';
+        this.speechError.set(e instanceof Error ? e.message : 'Could not generate audio. Please try again.');
       }
     } finally {
-      if (attempt === this.speechAttempt) this.speechStatus = '';
+      if (attempt === this.speechAttempt) {
+        this.speechStatus = '';
+        if (this.playingMessage === null) this.resumeHandsFree();
+      }
     }
   }
   toggleMessageSpeech(index: number) {
@@ -251,61 +372,188 @@ export class App implements OnInit, AfterViewChecked {
     this.playingMessage = null;
     this.speech.stop();
     this.speechStatus = '';
+    this.resumeHandsFree();
+  }
+  toggleHandsFree() {
+    this.handsFree.update(value => !value);
+    clearTimeout(this.resumeMicTimer);
+    if (!this.handsFree()) return;
+    if (!this.busy && !this.recording && this.playingMessage === null) void this.toggleMic();
+    else this.resumeHandsFree();
+  }
+  private resumeHandsFree() {
+    clearTimeout(this.resumeMicTimer);
+    if (!this.handsFree() || this.busy || this.recording || this.playingMessage !== null) return;
+    this.resumeMicTimer = setTimeout(() => {
+      if (this.handsFree() && !this.busy && !this.recording && this.playingMessage === null) {
+        void this.toggleMic();
+      }
+    }, 350);
+  }
+  ngOnDestroy() {
+    this.handsFree.set(false);
+    clearTimeout(this.resumeMicTimer);
+    this.stopMicrophone();
+    this.stopAudio();
   }
   private stopMicrophone() {
+    clearTimeout(this.commandTimer);
+    clearTimeout(this.punctuationTimer);
+    this.commandTimer = undefined;
     this.finishDictation();
     ++this.micAttempt;
     this.recording = false;
+    this.micReady.set(false);
     this.speech.stopRecording();
     this.speechStatus = '';
   }
+  cleanDraft() {
+    this.handsFree.set(false);
+    clearTimeout(this.resumeMicTimer);
+    if (this.recording) this.stopMicrophone();
+    this.input = '';
+  }
+  editDraft(value: string) {
+    this.input = value;
+    if (!this.recording) return;
+    clearTimeout(this.commandTimer);
+    clearTimeout(this.punctuationTimer);
+    this.punctuationAnchor = '';
+    this.punctuationDraft = '';
+    this.dictationPrefix = value;
+    this.dictationAnchor = this.dictationRaw;
+  }
+  private checkVoiceCommand(attempt: number, raw: string) {
+    clearTimeout(this.commandTimer);
+    const command = trailingVoiceAction(transcriptAfterAnchor(raw, this.dictationAnchor), this.settings.language);
+    if (!command) return;
+    this.commandTimer = setTimeout(() => {
+      if (!this.recording || attempt !== this.micAttempt || this.dictationRaw !== raw) return;
+      this.zone.run(() => {
+        clearTimeout(this.punctuationTimer);
+        const localSuffix = localPunctuationSuffix(this.localTranscript, this.dictationAnchor);
+        const punctuated = this.settings.asrEngine === 'local'
+          ? trailingVoiceAction(localSuffix)?.text ?? command.text
+          : command.text;
+        const text = this.dictation?.update(punctuated, this.dictationPrefix) ?? this.dictationPrefix;
+        if (command.action === 'clean') {
+          this.input = '';
+          this.dictationPrefix = '';
+          this.dictationAnchor = raw;
+          this.punctuationAnchor = '';
+          this.punctuationDraft = '';
+          return;
+        }
+        if (command.action === 'stop') this.handsFree.set(false);
+        this.stopMicrophone();
+        this.input = text;
+        if (command.action === 'send') void this.send();
+      });
+    }, 1000);
+  }
   private finishDictation() {
-    if (this.dictation && this.dictationRaw) {
-      this.input = [this.dictationPrefix, this.dictation.update(this.dictationRaw)].filter(Boolean).join(' ');
-    }
     this.dictation = undefined;
     this.dictationRaw = '';
+    this.dictationAnchor = '';
+    this.localTranscript = '';
+    this.punctuationAnchor = '';
+    this.punctuationDraft = '';
+    clearTimeout(this.punctuationTimer);
+  }
+  private scheduleLocalPunctuation(attempt: number, raw: string, words: string) {
+    clearTimeout(this.punctuationTimer);
+    if (trailingVoiceAction(transcriptAfterAnchor(words, this.dictationAnchor), this.settings.language)) return;
+    this.punctuationTimer = setTimeout(() => {
+      if (!this.recording || attempt !== this.micAttempt || this.localTranscript !== raw || !this.dictation) return;
+      const suffix = localPunctuationSuffix(raw, this.dictationAnchor);
+      if (suffix) this.zone.run(() => {
+        const suggested = this.dictation!.update(suffix, this.dictationPrefix);
+        this.input = addMissingPunctuation(this.input, suggested);
+        this.punctuationDraft = this.input;
+        this.punctuationAnchor = localSpeechWords(raw);
+      });
+    }, 1000);
   }
   async toggleMic() {
     if (this.recording) {
+      this.handsFree.set(false);
+      clearTimeout(this.resumeMicTimer);
       this.stopMicrophone();
       return;
     }
+    if (this.playingMessage !== null) this.stopAudio();
     this.error = '';
+    this.speechError.set('');
     const attempt = ++this.micAttempt;
+    const engine = this.settings.language === 'uk' ? 'browser' : this.settings.asrEngine;
     const prefix = this.input.trim();
-    this.dictation = new DictationFormatter();
+    this.dictation = new DictationFormatter(this.settings.language);
     this.dictationPrefix = prefix;
     this.dictationRaw = '';
+    this.dictationAnchor = '';
+    this.localTranscript = '';
+    this.punctuationAnchor = '';
+    this.punctuationDraft = '';
     try {
       this.recording = true;
       await this.speech.record(
         (text) => {
           if (attempt !== this.micAttempt) return;
           this.zone.run(() => {
+            if (engine === 'local') {
+              if (text === this.localTranscript) return;
+              this.localTranscript = text;
+              text = localSpeechWords(text);
+              this.scheduleLocalPunctuation(attempt, this.localTranscript, text);
+            }
             if (!this.dictation || text === this.dictationRaw) return;
             this.dictationRaw = text;
-            const formatted = this.dictation.update(text);
-            this.input = [prefix, formatted].filter(Boolean).join(' ');
+            const suffix = transcriptAfterAnchor(text, this.dictationAnchor);
+            if (suffix) {
+              if (engine === 'local' && this.punctuationAnchor) {
+                const fresh = transcriptAfterAnchor(text, this.punctuationAnchor);
+                this.input = fresh ? this.dictation.update(fresh, this.punctuationDraft) : this.punctuationDraft;
+              } else {
+                this.input = this.dictation.update(suffix, this.dictationPrefix);
+              }
+            }
+            this.checkVoiceCommand(attempt, text);
           });
         },
         (s) => {
-          if (attempt === this.micAttempt) this.speechStatus = s;
+          this.zone.run(() => {
+            if (attempt === this.micAttempt) this.speechStatus = s;
+          });
         },
         (error) => {
-          if (attempt !== this.micAttempt) return;
-          this.finishDictation();
-          this.recording = false;
-          this.speechStatus = '';
-          if (error) this.error = error.message;
+          this.zone.run(() => {
+            if (attempt !== this.micAttempt) return;
+            clearTimeout(this.commandTimer);
+            this.finishDictation();
+            this.recording = false;
+            this.micReady.set(false);
+            this.speechStatus = '';
+            if (error) {
+              this.handsFree.set(false);
+              this.speechError.set(error.message);
+            } else this.resumeHandsFree();
+          });
         },
+        engine,
+        () => {
+          if (attempt === this.micAttempt && this.recording) this.micReady.set(true);
+        },
+        this.settings.language,
       );
     } catch (e) {
       if (attempt !== this.micAttempt) return;
+      clearTimeout(this.commandTimer);
       this.finishDictation();
       this.recording = false;
+      this.micReady.set(false);
+      this.handsFree.set(false);
       this.speechStatus = '';
-      this.error = e instanceof Error ? e.message : 'Could not start microphone input.';
+      this.speechError.set(e instanceof Error ? e.message : 'Could not start microphone input.');
     }
   }
   async newConversation() {
@@ -350,26 +598,26 @@ export class App implements OnInit, AfterViewChecked {
   }
   async deleteFromMessage(index: number) {
     if (this.busy || this.recording || !this.ready || this.session.messages[index]?.role !== 'user') return;
-    if (!await this.openNotice({
-      title: 'Delete messages',
-      message: 'Delete this message and all messages after it? This cannot be undone.',
-      confirmLabel: 'Delete messages', cancelLabel: 'Cancel',
-    })) return;
     const messages = this.session.messages.slice(0, index);
     const lastUser = [...messages].reverse().find((message) => message.role === 'user');
     const updated = { ...this.session, messages, report: lastUser?.correction ?? null };
+    const previous = this.session;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.classList.contains('message-delete')) {
+      this.conversationPanel?.nativeElement.focus({ preventScroll: true });
+    }
     this.busy = true;
     this.error = '';
+    this.stopAudio();
+    this.session = updated;
     try {
       await this.storage.write('session', updated);
-      this.stopAudio();
       this.speech.clearCache();
-      this.session = updated;
       this.status = '';
       this.speechStatus = '';
     } catch {
+      this.session = previous;
       this.error = 'Could not delete the messages. Please try again.';
-      this.showInformation('Could not delete messages', this.error);
     } finally {
       this.busy = false;
     }
@@ -377,6 +625,29 @@ export class App implements OnInit, AfterViewChecked {
   async showHistory() {
     this.history = await this.storage.history();
     this.historyOpen = true;
+  }
+  async showReportHistory() {
+    this.reportHistory = await this.storage.reportHistory();
+    this.reportHistoryOpen = true;
+  }
+  async clearReportHistory() {
+    if (this.busy) return;
+    const confirmed = await this.openNotice({
+      title: 'Clear report history',
+      message: 'All saved reports will be permanently removed from the report archive. The current chat will remain.',
+      confirmLabel: 'Clear archive',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+    try {
+      await this.storage.clearReportHistory();
+      this.reportHistory = [];
+    } catch {
+      this.showInformation('Could not clear report history', 'The report archive could not be cleared. Please try again.');
+    }
+  }
+  reportDate(timestamp: number | null) {
+    return timestamp === null ? 'Earlier session' : new Date(timestamp).toLocaleString();
   }
   async restore(item: Session) {
     this.stopAudio();

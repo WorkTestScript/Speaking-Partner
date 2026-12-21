@@ -3,17 +3,15 @@ import { SpeechCache } from './speech-cache';
 describe('SpeechCache', () => {
   const audio = (value: number) => ({ samples: new Float32Array([value]), sampleRate: 24000 });
 
-  it('keeps the last three generated messages and evicts the oldest', () => {
+  it('keeps 30 fragments and evicts the least recently used', () => {
     const cache = new SpeechCache();
     const first = audio(1);
-    const second = audio(2);
-    cache.put('first', 'voice', 1, 0, first);
-    cache.put('second', 'voice', 1, 0, second);
-    cache.put('third', 'voice', 1, 0, audio(3));
-    expect(cache.get('first', 'voice', 1, 0)).toBe(first);
-    cache.put('fourth', 'voice', 1, 0, audio(4));
-    expect(cache.get('first', 'voice', 1, 0)).toBeUndefined();
-    expect(cache.get('second', 'voice', 1, 0)).toBe(second);
+    cache.put('0', 'voice', 1, 0, first);
+    for (let i = 1; i < 30; i++) cache.put(String(i), 'voice', 1, 0, audio(i));
+    expect(cache.get('0', 'voice', 1, 0)).toBe(first);
+    cache.put('30', 'voice', 1, 0, audio(30));
+    expect(cache.get('1', 'voice', 1, 0)).toBeUndefined();
+    expect(cache.get('0', 'voice', 1, 0)).toBe(first);
   });
 
   it('separates voice settings and clears stored audio', () => {

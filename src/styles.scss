@@ -18,3 +18,21 @@ body {
 a {
   color: inherit;
 }
+.language-switch {
+  display: inline-flex;
+  border: 1px solid #c6d6cf;
+  border-radius: 9px;
+  overflow: hidden;
+  button {
+    border: 0;
+    background: white;
+    color: #405b50;
+    padding: 8px 10px;
+    cursor: pointer;
+    font-weight: 600;
+    &[aria-pressed='true'] { background: #e5f2ec; color: #116b60; }
+  }
+}
+.report-toggle[aria-pressed='true'] { background: #e5f2ec; color: #116b60; }
+.report .panel-header .section-title { flex: 1; }
+.reports-off { text-align: center; }

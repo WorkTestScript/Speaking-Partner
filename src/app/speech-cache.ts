@@ -3,6 +3,8 @@ export interface SpeechAudio {
   sampleRate: number;
 }
 
+const MAX_KOKORO_FRAGMENTS = 30;
+
 export class SpeechCache {
   private entries = new Map<string, SpeechAudio>();
 
@@ -11,14 +13,20 @@ export class SpeechCache {
   }
 
   get(text: string, voice: string, speed: number, pitch: number) {
-    return this.entries.get(this.key(text, voice, speed, pitch));
+    const key = this.key(text, voice, speed, pitch);
+    const audio = this.entries.get(key);
+    if (audio) {
+      this.entries.delete(key);
+      this.entries.set(key, audio);
+    }
+    return audio;
   }
 
   put(text: string, voice: string, speed: number, pitch: number, audio: SpeechAudio) {
     const key = this.key(text, voice, speed, pitch);
-    if (this.entries.has(key)) return;
+    this.entries.delete(key);
     this.entries.set(key, audio);
-    if (this.entries.size > 3) this.entries.delete(this.entries.keys().next().value!);
+    if (this.entries.size > MAX_KOKORO_FRAGMENTS) this.entries.delete(this.entries.keys().next().value!);
   }
 
   clear() {

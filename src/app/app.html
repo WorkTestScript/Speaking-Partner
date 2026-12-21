@@ -14,8 +14,14 @@
       <div><strong>Speaking Partner</strong></div>
     </div>
     <div class="header-actions">
-      <button class="quiet" (click)="showHistory()">History</button>
-      <button class="outline" (click)="newConversation()" [disabled]="busy || recording">+ New session</button>
+      <div class="language-switch" role="group" aria-label="Language / Мова">
+        <button type="button" (click)="setLanguage('en')" [disabled]="busy"
+          [attr.aria-pressed]="settings.language === 'en'">EN</button>
+        <button type="button" (click)="setLanguage('uk')" [disabled]="busy"
+          [attr.aria-pressed]="settings.language === 'uk'">УКР</button>
+      </div>
+      <button class="quiet" (click)="showHistory()">{{ "History" | tr:settings.language }}</button>
+      <button class="outline" (click)="newConversation()" [disabled]="busy || recording">{{ "+ New session" | tr:settings.language }}</button>
       <button class="icon-button setup-toggle" (click)="toggleSetup()"
         [attr.aria-expanded]="setupVisible" aria-controls="session-setup"
         [attr.aria-label]="setupVisible ? 'Hide session setup' : 'Show session setup'"
@@ -30,8 +36,8 @@
     <button
       class="icon-button settings-button"
       (click)="openSettings()"
-      aria-label="Settings"
-      title="Settings"
+      [attr.aria-label]="&quot;Settings&quot; | tr:settings.language"
+      [attr.title]="&quot;Settings&quot; | tr:settings.language"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
         <path
@@ -45,63 +51,64 @@
   </header>
   <main>
     <section class="setup card" id="session-setup" [hidden]="!setupVisible">
-      <div class="section-title"><h2>Session setup</h2></div>
+      <div class="section-title"><h2>{{ "Session setup" | tr:settings.language }}</h2></div>
       <div class="fields">
         <label class="topic"
-          >Conversation topic<input
+          >{{ "Conversation topic" | tr:settings.language }}<input
             [(ngModel)]="session.topic"
             (ngModelChange)="persist()"
-            maxlength="300"
-            placeholder="e.g. Traveling at the airport"
+            maxlength="1000"
+            [placeholder]="'e.g. Traveling at the airport' | tr:settings.language"
         /></label>
         <label
-          >AI partner role<input
+          >{{ "AI partner role" | tr:settings.language }}<input
             [(ngModel)]="session.role"
             (ngModelChange)="persist()"
-            maxlength="200"
-            placeholder="e.g. Travel agent"
+            maxlength="1000"
+            [placeholder]="'e.g. Travel agent' | tr:settings.language"
         /></label>
         <label
-          >Level<select [(ngModel)]="session.level" (ngModelChange)="persist()">
+          >{{ "Level" | tr:settings.language }}<select [(ngModel)]="session.level" (ngModelChange)="persist()">
             @for (level of levels; track level) {
               <option [value]="level">{{ level }}</option>
             }
           </select></label
         >
         <label
-          >LLM model<select [(ngModel)]="settings.model" (ngModelChange)="persist()">
-            <option value="demo">Demo mode</option>
+          >{{ "LLM model" | tr:settings.language }}<select [(ngModel)]="settings.model" (ngModelChange)="persist()">
+            <option value="demo">{{ "Demo mode" | tr:settings.language }}</option>
             @for (model of availableModels; track model.id) {
               <option [value]="model.id">{{ model.label }}</option>
             }
           </select></label
         >
-        <label>Response length
+        <label>{{ "Response length" | tr:settings.language }}
           <select [(ngModel)]="session.responseLength" (ngModelChange)="persist()">
-            <option value="short">Short</option>
-            <option value="medium">Medium</option>
-            <option value="long">Long</option>
+            <option value="short">{{ "Short" | tr:settings.language }}</option>
+            <option value="medium">{{ "Medium" | tr:settings.language }}</option>
+            <option value="long">{{ "Long" | tr:settings.language }}</option>
           </select>
         </label>
-        <label>Conversation style
+        <label>{{ "Conversation style" | tr:settings.language }}
           <select [(ngModel)]="session.responseStyle" (ngModelChange)="persist()">
-            <option value="casual">Casual</option>
-            <option value="neutral">Neutral</option>
-            <option value="formal">Formal</option>
+            <option value="casual">{{ "Casual" | tr:settings.language }}</option>
+            <option value="neutral">{{ "Neutral" | tr:settings.language }}</option>
+            <option value="formal">{{ "Formal" | tr:settings.language }}</option>
           </select>
         </label>
       </div>
     </section>
     <div class="workspace">
-      <section class="card conversation">
+      <section class="card conversation" #conversationPanel tabindex="-1" [attr.aria-label]="&quot;AI Conversation&quot; | tr:settings.language">
+        <div class="conversation-content">
         <div class="panel-header">
-          <div class="section-title"><h2>AI Conversation</h2></div>
+          <span class="pill"
+            ><span class="dot"></span> {{ (settings.model === 'demo' ? "Demo" : "Ready") | tr:settings.language }}</span
+          >
+          <div class="section-title"><h2>{{ "AI Conversation" | tr:settings.language }}</h2></div>
           <button class="quiet clear-chat" (click)="clearConversation()"
             [disabled]="busy || recording || !ready || (!session.messages.length && !input)"
-            title="Delete the current chat without saving it to history">Clear chat</button>
-          <span class="pill"
-            ><span class="dot"></span> {{ settings.model === 'demo' ? 'Demo' : 'Ready' }}</span
-          >
+            [title]="'Delete the current chat without saving it to history' | tr:settings.language">{{ "Clear chat" | tr:settings.language }}</button>
         </div>
         <div class="conversation-body">
           @if (!session.messages.length) {
@@ -112,20 +119,20 @@
                   <path d="M8 11h8M8 14h5" />
                 </svg>
               </div>
-              <h3>Start a conversation</h3>
-              <p>Write a message or use your microphone.</p>
+              <h3>{{ "Start a conversation" | tr:settings.language }}</h3>
+              <p>{{ "Write a message or use your microphone." | tr:settings.language }}</p>
             </div>
           } @else {
-            <div class="messages" #messageList>
+            <div class="messages" #messageList (scroll)="trackMessageScroll($event)">
               @for (message of session.messages; track $index) {
                 <div class="message" [class.user]="message.role === 'user'">
                   <div class="message-heading">
-                    <span>{{ message.role === 'user' ? 'You' : 'AI partner' }}</span>
+                    <span>{{ (message.role === 'user' ? "You" : "AI partner") | tr:settings.language }}</span>
                     @if (message.role === 'user') {
                       <button class="message-delete" type="button" (click)="deleteFromMessage($index)"
                         [disabled]="busy || recording || !ready"
-                        aria-label="Delete this message and all following messages"
-                        title="Delete this message and all following messages">
+                        [attr.aria-label]="&quot;Delete this message and all following messages&quot; | tr:settings.language"
+                        [attr.title]="&quot;Delete this message and all following messages&quot; | tr:settings.language">
                         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
                           <path d="m4 4 8 8m0-8-8 8" stroke-linecap="round" />
                         </svg>
@@ -145,7 +152,7 @@
                       </button>
                     }
                   </div>
-                  @if (message.role === 'user' && message.correction && message.correction.corrected !== message.text) {
+                  @if (settings.reportsEnabled && message.role === 'user' && message.correction && message.correction.corrected !== message.text) {
                     @let diff = message.correction | wordDiff;
                     <p class="message-text">@for (part of diff.original; track $index) {<span
                       [class.changed-original]="part.kind === 'changed'"
@@ -163,19 +170,25 @@
         </div>
         <div class="composer">
           <div class="composer-label">
-            <label for="message">Your message</label>
-            <button class="quiet clean-draft" type="button" (click)="input = ''"
-              [disabled]="!input || busy || recording" aria-label="Clean message field">Clean</button>
+            <label for="message">{{ "Your message" | tr:settings.language }}</label>
+            @if (micReady()) {
+              <span class="mic-indicator" role="status" [attr.aria-label]="&quot;Microphone is listening&quot; | tr:settings.language"></span>
+            }
+            <button class="quiet clean-draft" type="button" (click)="cleanDraft()"
+              [disabled]="busy || (!input && !recording)" [attr.aria-label]="&quot;Clean message field&quot; | tr:settings.language">{{ "Clean" | tr:settings.language }}</button>
           </div>
           <textarea
+            #composerInput
             id="message"
-            [(ngModel)]="input"
-            (keydown.control.enter)="send()"
-            placeholder="Type your reply in English…"
+            [ngModel]="input"
+            (ngModelChange)="editDraft($event)"
+            (keydown.enter)="onComposerEnter($event)"
+            [placeholder]="(settings.language === 'uk' ? 'Type your reply in Ukrainian…' : 'Type your reply in English…') | tr:settings.language"
             rows="3"
             [disabled]="busy"
           ></textarea>
           <div class="composer-actions">
+            <div class="microphone-controls">
             <button
               class="mic"
               (click)="toggleMic()"
@@ -185,8 +198,18 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <rect x="9" y="3" width="6" height="12" rx="3" />
                 <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8" /></svg
-              >{{ recording ? 'Stop recording' : 'Microphone' }}
+              >{{ (recording ? "Stop recording" : "Microphone") | tr:settings.language }}
             </button>
+            <button class="outline hands-free-toggle" type="button"
+              [class.hands-free-active]="handsFree()" (click)="toggleHandsFree()"
+              [attr.aria-pressed]="handsFree()" [attr.aria-label]="&quot;Continuous microphone&quot; | tr:settings.language"
+              [attr.title]="&quot;Continuous microphone&quot; | tr:settings.language">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3" />
+              </svg>
+            </button>
+            </div>
             <button class="outline tts-toggle" [class.tts-active]="settings.autoSpeak" (click)="toggleTts()"
               [attr.aria-pressed]="settings.autoSpeak">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -194,44 +217,70 @@
                 @if (settings.autoSpeak) { <path d="M15 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12" /> }
                 @else { <path d="m16 9 5 6m0-6-5 6" /> }
               </svg>
-              Auto TTS · {{ settings.autoSpeak ? 'On' : 'Off' }}
+              {{ "Auto TTS" | tr:settings.language }} · {{ (settings.autoSpeak ? "On" : "Off") | tr:settings.language }}
             </button>
             <button
+              #sendButton
               class="primary"
               (click)="send()"
               [disabled]="busy || (!input.trim() && !recording)"
             >
-              {{ busy ? 'Sending…' : 'Send' }} <span aria-hidden="true">↗</span>
+              {{ (busy ? "Sending…" : "Send") | tr:settings.language }} <span aria-hidden="true">↗</span>
             </button>
           </div>
-          @if (speechStatus) {
-            <p class="status">{{ speechStatus }}</p>
-          }
-          @if (error) {
-            <p class="error" role="alert">{{ error }}</p>
-          }
         </div>
+        </div>
+        @if (error) {
+          <div class="conversation-notices">
+            <p class="error" role="alert">{{ error | tr:settings.language }}</p>
+          </div>
+        }
       </section>
       <section class="card report">
         <div class="panel-header">
-          <div class="section-title"><h2>Grammar &amp; Vocabulary Report</h2></div>
+          <div class="section-title"><h2>{{ "Grammar & Vocabulary Report" | tr:settings.language }}</h2></div>
+          <button class="icon-button report-toggle" type="button" (click)="toggleReports()"
+            [disabled]="busy" [attr.aria-pressed]="settings.reportsEnabled"
+            [attr.aria-label]="(settings.reportsEnabled ? 'Disable reports' : 'Enable reports') | tr:settings.language"
+            [title]="(settings.reportsEnabled ? 'Disable reports' : 'Enable reports') | tr:settings.language">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8" />
+              @if (!settings.reportsEnabled) { <path d="m3 21 18-18" /> }
+            </svg>
+          </button>
+          <button class="icon-button report-history-button" type="button" (click)="showReportHistory()"
+            [attr.aria-label]="&quot;Report history&quot; | tr:settings.language" [attr.title]="&quot;Report history&quot; | tr:settings.language">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button class="icon-button" type="button" (click)="clearReportHistory()" [disabled]="busy"
+            [attr.aria-label]="'Clear report history' | tr:settings.language"
+            [title]="'Clear report history' | tr:settings.language">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M4 7h16M9 7V4h6v3M7 7l1 14h8l1-14M10 11v6m4-6v6"
+                stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
         </div>
         <div class="report-body">
-          @if (session.report; as report) {
+          @if (!settings.reportsEnabled) {
+            <p class="hint reports-off">{{ "Reports are off. Conversation continues without language checks." | tr:settings.language }}</p>
+          } @else if (session.report; as report) {
             @if (report.corrected && report.corrected !== report.original) {
               @let diff = report | wordDiff;
               <div class="report-item corrected">
-                <span class="small-label">Suggested correction</span>
+                <span class="small-label">{{ "Suggested correction" | tr:settings.language }}</span>
                 <p class="corrected-text">@for (part of diff.corrected; track $index) {<span
                   [class.changed-corrected]="part.kind === 'changed'"
                 >{{ part.text }}</span>}</p>
               </div>
-              <p class="hint correction-legend">Highlighted in your message: suggested changes. ∧ marks a suggested insertion.</p>
+              <p class="hint correction-legend">{{ "Highlighted in your message: suggested changes. ∧ marks a suggested insertion." | tr:settings.language }}</p>
             } @else {
-              <p class="hint">No correction suggested.</p>
+              <p class="hint">{{ "No correction suggested." | tr:settings.language }}</p>
             }
             <div class="report-item">
-              <span class="small-label">Notes</span>
+              <span class="small-label">{{ "Notes" | tr:settings.language }}</span>
               <ul>
                 @for (note of report.explanations; track $index) {
                   <li>{{ note }}</li>
@@ -246,23 +295,43 @@
                   <path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h5" />
                 </svg>
               </div>
-              <h3>Language report</h3>
-              <p>Corrections and vocabulary notes will appear after your first message.</p>
+              <h3>{{ "Language report" | tr:settings.language }}</h3>
+              <p>{{ "Corrections and vocabulary notes will appear after your first message." | tr:settings.language }}</p>
             </div>
           }
         </div>
-        <div class="report-footer">
-          <span>Latest message</span><span>{{ turns }} {{ turns === 1 ? 'turn' : 'turns' }}</span>
+        <div class="report-footer" role="status" aria-live="polite">
+          @if (speechStatus) { <span class="status">{{ speechStatus | tr:settings.language }}</span> }
+          @if (speechError()) { <span class="error">{{ speechError() | tr:settings.language }}</span> }
         </div>
       </section>
     </div>
     <footer class="app-footer">
-      <div class="footer-hints">
-        <p>First use downloads speech models · ASR ~170 MB · TTS ~90 MB</p>
-        <p>{{ dictationHelp }}</p>
+      <div class="voice-guide-heading">
+        <h3>{{ "Voice commands" | tr:settings.language }}</h3>
+        <p>{{ "Pause for one second after an action command." | tr:settings.language }}</p>
       </div>
-      <div class="bottom">
-        <span>Speaking Partner</span><span>{{ status || 'Local workspace' }}</span>
+      <div class="voice-guide">
+        <section class="voice-group">
+          <h4>{{ "Actions" | tr:settings.language }}</h4>
+          <div class="action-commands">
+            @for (item of actionCommands; track item.command) {
+                <div class="action-command">
+                <kbd>{{ item.command }}</kbd><span>{{ item.description | tr:settings.language }}</span>
+              </div>
+            }
+          </div>
+        </section>
+        @for (group of punctuationCommands; track group.label) {
+          <section class="voice-group">
+            <h4>{{ group.label | tr:settings.language }}</h4>
+            <div class="punctuation-commands">
+              @for (item of group.items; track item[1]) {
+                <span class="punctuation-command"><b>{{ item[0] }}</b>{{ item[1] }}</span>
+              }
+            </div>
+          </section>
+        }
       </div>
     </footer>
   </main>
@@ -273,19 +342,19 @@
       class="dialog"
       role="dialog"
       aria-modal="true"
-      aria-label="Settings"
+      [attr.aria-label]="&quot;Settings&quot; | tr:settings.language"
       (click)="$event.stopPropagation()"
     >
       <div class="dialog-head">
-        <h2>Settings</h2>
-        <button class="icon-button" (click)="closeSettings()" aria-label="Close">×</button>
+        <h2>{{ "Settings" | tr:settings.language }}</h2>
+        <button class="icon-button" (click)="closeSettings()" [attr.aria-label]="&quot;Close&quot; | tr:settings.language">×</button>
       </div>
-      <h3>API providers</h3>
+      <h3>{{ "API providers" | tr:settings.language }}</h3>
       @for (provider of providers; track provider.id) {
         <div class="key-field">
           <div class="key-label">
             <label [for]="provider.id">{{ provider.label }} API key</label
-            ><a [href]="provider.url" target="_blank" rel="noopener noreferrer">Get key ↗</a>
+            ><a [href]="provider.url" target="_blank" rel="noopener noreferrer">{{ "Get key ↗" | tr:settings.language }}</a>
           </div>
           <div class="key-input">
             <input
@@ -294,36 +363,63 @@
               [ngModel]="settings.keys[provider.id]"
               (ngModelChange)="settings.keys[provider.id] = $event; updateSettings()"
               autocomplete="off"
-              placeholder="Enter API key"
+              [placeholder]="'Enter API key' | tr:settings.language"
             />
             <button class="quiet" (click)="toggleKey(provider.id)">
-              {{ visibleKeys.has(provider.id) ? 'Hide' : 'Show' }}
+              {{ (visibleKeys.has(provider.id) ? "Hide" : "Show") | tr:settings.language }}
             </button>
           </div>
         </div>
       }
       <p class="hint">
-        Keys are stored in this browser. Use your own keys and remove them here when needed.
+        {{ "Keys are stored in this browser. Use your own keys and remove them here when needed." | tr:settings.language }}
       </p>
-      <h3>Voice</h3>
+      <h3>{{ "Speech" | tr:settings.language }}</h3>
+      @if (settings.language === 'uk') {
+        <p class="hint">{{ "Ukrainian uses browser recognition and Google voice. English speech settings are preserved." | tr:settings.language }}</p>
+      }
+      <label>{{ "Speech recognition" | tr:settings.language }}
+        <select [ngModel]="settings.language === 'uk' ? 'browser' : settings.asrEngine" [disabled]="settings.language === 'uk'" (ngModelChange)="setAsrEngine($event)">
+          <option value="local">{{ "Local model · speech recognition" | tr:settings.language }}</option>
+          <option value="browser">{{ "Browser speech recognition · en-US" | tr:settings.language }}</option>
+        </select>
+      </label>
+      <p class="hint">{{ "Recognition and text-to-speech are selected independently. Browser recognition may require internet." | tr:settings.language }}</p>
+      @if (settings.language === 'en' && settings.asrEngine === 'local') {
+        <p class="hint">{{ "The local model adds punctuation after pauses and preserves existing marks. An additional model (about 177 MB) loads on first use. Spoken punctuation commands also work." | tr:settings.language }}</p>
+      }
+      <label>{{ "Text-to-speech" | tr:settings.language }}
+        <select [value]="settings.language === 'uk' ? 'google' : settings.ttsEngine" [disabled]="settings.language === 'uk'" (change)="changeTtsEngine($event)">
+          <option value="kokoro">{{ "Local model · Kokoro" | tr:settings.language }}</option>
+          <option value="google">{{ "Google Translate · English (US)" | tr:settings.language }}</option>
+        </select>
+      </label>
+      @if (settings.language === 'uk' || settings.ttsEngine === 'google') {
+        <p class="hint">{{ "Text is sent to Google Translate. This unofficial service may be unavailable. Pitch control is unavailable." | tr:settings.language }}</p>
+      }
+      <h3>{{ "Voice" | tr:settings.language }}</h3>
+      @if (settings.language === 'en' && settings.ttsEngine === 'kokoro') {
       <label
-        >Kokoro voice<select [ngModel]="settings.voice" (ngModelChange)="settings.voice = $event; updateSettings()">
+        >{{ "Kokoro voice" | tr:settings.language }}<select [value]="settings.voice" (change)="changeKokoroVoice($event)">
           @for (voice of voices; track voice) {
-            <option [value]="voice">{{ voice }}</option>
+            <option [value]="voice" [selected]="settings.voice === voice">{{ voice }}</option>
           }
         </select></label
       >
+      }
       <label class="range-field">
-        <span>Speech speed <output>{{ settings.ttsSpeed.toFixed(2) }}×</output></span>
+        <span>{{ "Speech speed" | tr:settings.language }} <output>{{ settings.ttsSpeed.toFixed(2) }}×</output></span>
         <input type="range" min="0.7" max="1.3" step="0.05" [ngModel]="settings.ttsSpeed"
           (ngModelChange)="settings.ttsSpeed = +$event; updateSettings()" />
       </label>
+      @if (settings.language === 'en' && settings.ttsEngine === 'kokoro') {
       <label class="range-field">
-        <span>Voice pitch <output>{{ settings.ttsPitch > 0 ? '+' : '' }}{{ settings.ttsPitch }} st</output></span>
+        <span>{{ "Voice pitch" | tr:settings.language }} <output>{{ settings.ttsPitch > 0 ? '+' : '' }}{{ settings.ttsPitch }} st</output></span>
         <input type="range" min="-4" max="4" step="0.5" [ngModel]="settings.ttsPitch"
           (ngModelChange)="settings.ttsPitch = +$event; updateSettings()" />
       </label>
-      <h3>Fallback order</h3>
+      }
+      <h3>{{ "Fallback order" | tr:settings.language }}</h3>
       @for (id of settings.fallback; track id; let i = $index) {
         <div class="fallback-row">
           <span>{{ i + 1 }}. {{ modelLabel(id) }}</span
@@ -347,21 +443,54 @@
     </section>
   </div>
 }
+@if (reportHistoryOpen) {
+  <div class="overlay report-history-overlay" (click)="reportHistoryOpen = false">
+    <section class="dialog report-history-dialog" role="dialog" aria-modal="true" [attr.aria-label]="&quot;Report history&quot; | tr:settings.language"
+      (click)="$event.stopPropagation()" (keydown.escape)="reportHistoryOpen = false">
+      <div class="dialog-head">
+        <h2>{{ "Report history" | tr:settings.language }}</h2>
+        <button class="icon-button" (click)="reportHistoryOpen = false" [attr.aria-label]="&quot;Close report history&quot; | tr:settings.language">×</button>
+      </div>
+      @if (!reportHistory.length) {
+        <p class="hint">{{ "No saved reports yet." | tr:settings.language }}</p>
+      }
+      <div class="report-history-list">
+        @for (item of reportHistory; track $index) {
+          <details class="report-history-item">
+            <summary>
+              <strong>{{ item.report.original }}</strong>
+              <span>{{ item.topic }} · {{ reportDate(item.createdAt) }}</span>
+            </summary>
+            <div class="report-history-details">
+              <span class="small-label">{{ "Suggested correction" | tr:settings.language }}</span>
+              <p>{{ (item.report.corrected || "No correction suggested.") | tr:settings.language }}</p>
+              <span class="small-label">{{ "Notes" | tr:settings.language }}</span>
+              <ul>
+                @for (note of item.report.explanations; track $index) { <li>{{ note }}</li> }
+              </ul>
+              <p>{{ item.report.feedback }}</p>
+            </div>
+          </details>
+        }
+      </div>
+    </section>
+  </div>
+}
 @if (historyOpen) {
   <div class="overlay" (click)="historyOpen = false">
     <section
       class="dialog"
       role="dialog"
       aria-modal="true"
-      aria-label="History"
+      [attr.aria-label]="&quot;History&quot; | tr:settings.language"
       (click)="$event.stopPropagation()"
     >
       <div class="dialog-head">
-        <h2>Session history</h2>
-        <button class="icon-button" (click)="historyOpen = false" aria-label="Close">×</button>
+        <h2>{{ "Session history" | tr:settings.language }}</h2>
+        <button class="icon-button" (click)="historyOpen = false" [attr.aria-label]="&quot;Close&quot; | tr:settings.language">×</button>
       </div>
       @if (!history.length) {
-        <p class="hint">No saved sessions yet.</p>
+        <p class="hint">{{ "No saved sessions yet." | tr:settings.language }}</p>
       }
       @for (item of history; track $index) {
         <button class="history-item" (click)="restore(item)">
@@ -374,18 +503,19 @@
 }
 @if (notice; as dialog) {
   <div class="overlay notice-overlay" (click)="closeNotice(false)">
-    <section class="dialog notice-dialog" #noticeDialog role="alertdialog" aria-modal="true"
+    <section class="dialog notice-dialog" [class.clear-chat-dialog]="dialog.title === 'Clear chat'"
+      #noticeDialog role="alertdialog" aria-modal="true"
       aria-labelledby="notice-title" aria-describedby="notice-message"
       (click)="$event.stopPropagation()"
       (keydown.escape)="$event.stopPropagation(); closeNotice(false)"
       (keydown)="trapNoticeFocus($event)">
-      <h2 id="notice-title">{{ dialog.title }}</h2>
-      <p id="notice-message">{{ dialog.message }}</p>
+      <h2 id="notice-title">{{ dialog.title | tr:settings.language }}</h2>
+      <p id="notice-message">{{ dialog.message | tr:settings.language }}</p>
       <div class="dialog-actions">
         @if (dialog.cancelLabel) {
-          <button class="outline" type="button" (click)="closeNotice(false)">{{ dialog.cancelLabel }}</button>
+          <button class="outline" type="button" (click)="closeNotice(false)">{{ dialog.cancelLabel | tr:settings.language }}</button>
         }
-        <button class="primary" type="button" (click)="closeNotice(true)">{{ dialog.confirmLabel }}</button>
+        <button class="primary" type="button" (click)="closeNotice(true)">{{ dialog.confirmLabel | tr:settings.language }}</button>
       </div>
     </section>
   </div>

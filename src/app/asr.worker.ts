@@ -12,6 +12,28 @@ const base =
 let recognizer: OnlineRecognizer | undefined;
 let stream: OnlineStream | undefined;
 let lines: string[] = [];
+let utterance: Float32Array[] = [];
+let utteranceLength = 0;
+let silence = 0;
+function collectUtterance(samples: Float32Array, text: string) {
+  let energy = 0;
+  for (const sample of samples) energy += sample * sample;
+  const voiced = Math.sqrt(energy / Math.max(1, samples.length)) > 0.012;
+  if (!utteranceLength && !voiced) return;
+  utterance.push(samples);
+  utteranceLength += samples.length;
+  silence = voiced ? 0 : silence + samples.length;
+  if (silence < 16000 && utteranceLength < 16000 * 20) return;
+  if (text && utteranceLength - silence > 4000) {
+    const audio = new Float32Array(utteranceLength);
+    let offset = 0;
+    for (const part of utterance) { audio.set(part, offset); offset += part.length; }
+    postMessage({ type: 'refine', text, samples: audio }, [audio.buffer]);
+  }
+  utterance = [];
+  utteranceLength = 0;
+  silence = 0;
+}
 async function modelData(): Promise<ArrayBuffer> {
   const url = base + 'preload.data';
   let cache: Cache | undefined;
@@ -91,6 +113,8 @@ async function init() {
   stream?.free();
   stream = recognizer.createStream();
   lines = [];
+  utterance = [];
+  utteranceLength = silence = 0;
   postMessage({ type: 'ready' });
 }
 addEventListener('message', async ({ data }) => {
@@ -100,7 +124,9 @@ addEventListener('message', async ({ data }) => {
       stream.acceptWaveform(16000, data.samples);
       while (recognizer.isReady(stream)) recognizer.decode(stream);
       const text: string = recognizer.getResult(stream).text || '';
-      postMessage({ type: 'text', text: [...lines, text].filter(Boolean).join(' ') });
+      const fullText = [...lines, text].filter(Boolean).join(' ');
+      postMessage({ type: 'text', text: fullText });
+      collectUtterance(data.samples, fullText);
       if (recognizer.isEndpoint(stream)) {
         if (text) lines.push(text);
         recognizer.reset(stream);
@@ -109,6 +135,8 @@ addEventListener('message', async ({ data }) => {
     if (data.type === 'stop' && stream) {
       stream.free();
       stream = undefined;
+      utterance = [];
+      utteranceLength = silence = 0;
     }
   } catch (error) {
     postMessage({

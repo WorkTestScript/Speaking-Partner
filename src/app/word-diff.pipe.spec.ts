@@ -2,6 +2,13 @@ import { hydrateCorrections, DEFAULT_SESSION } from './models';
 import { wordDiff } from './word-diff.pipe';
 
 describe('wordDiff', () => {
+  it('highlights only the actual edits in a conversational message', () => {
+    const original = "Maybe another time, thank you for your suggestion. I have to go now. I'm alwaus glad to talk with you. See you later. Goodbuy!";
+    const corrected = "Maybe another time, thank you for your suggestion. I have to go now. I'm always glad to talk with you. See you later. Goodbye!";
+    const diff = wordDiff(original, corrected);
+    expect(diff.original.filter(p => p.kind === 'changed').map(p => p.text).join(' ')).toBe('alwaus Goodbuy');
+    expect(diff.corrected.map(p => p.text).join('')).toBe(corrected);
+  });
   it('marks removed words and preserves the corrected sentence', () => {
     const diff = wordDiff('I am agree.', 'I agree.');
     expect(diff.original.filter((p) => p.kind === 'changed').map((p) => p.text).join('')).toContain('am');

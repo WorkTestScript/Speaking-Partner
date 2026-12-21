@@ -14,7 +14,7 @@ export class LlmService {
   async reply(session: Session, settings: Settings): Promise<{ reply: Reply; model: string }> {
     const original = session.messages.at(-1)?.text ?? '';
     if (settings.model === 'demo')
-      return { reply: this.demo(original, session), model: 'Demo mode' };
+      return { reply: this.demo(original, session, settings), model: 'Demo mode' };
     const primary = MODELS.find((m) => m.id === settings.model);
     if (!primary || !settings.keys[primary.provider])
       throw new Error('Add an API key for the selected model in Settings.');
@@ -28,7 +28,7 @@ export class LlmService {
     for (const model of candidates) {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const reply = await this.request(model, settings.keys[model.provider], session);
+          const reply = await this.request(model, settings.keys[model.provider], session, settings);
           return { reply, model: model.label + (model.id === primary.id ? '' : ' · Fallback') };
         } catch (error) {
           lastError = error instanceof Error ? error : new Error('Request failed.');
@@ -45,7 +45,7 @@ export class LlmService {
     }
     throw lastError;
   }
-  private async request(model: Model, key: string, session: Session): Promise<Reply> {
+  private async request(model: Model, key: string, session: Session, settings: Settings): Promise<Reply> {
     const length = {
       short: 'Keep the conversation reply to one or two short sentences.',
       medium: 'Keep the conversation reply to two or three sentences.',
@@ -56,18 +56,28 @@ export class LlmService {
       neutral: 'Use a clear, neutral conversational tone.',
       formal: 'Use a polite, formal conversational tone.',
     }[session.responseStyle ?? 'casual'];
+    const language = settings.language === 'uk' ? 'Ukrainian' : 'English';
+    const analysisInstruction = settings.reportsEnabled
+      ? 'Analyze only the last user message. Correct clear spelling, grammar and punctuation errors with minimal edits. ' +
+        'Preserve the learner’s wording, sentence order, contractions, tone and valid punctuation. ' +
+        (language === 'English' ? 'Accept grammatical alternatives such as “talk with you” and “talk to you” as equally valid. ' : '') +
+        'Do not rewrite correct sentences or change words solely for style. Put optional vocabulary advice in feedback only. ' +
+        'Copy the user text verbatim into original. If there are no errors, copy original exactly into corrected. ' +
+        'Explain only actual corrections. Return JSON with this shape: ' +
+        '{"analysis":{"original":"exact user text","corrected":"corrected text","explanations":["short explanation"],"feedback":"brief vocabulary advice"},"conversation":{"message":"natural reply"}}. '
+      : 'Respond only as a conversation partner. Do not analyze grammar, correct the user, or produce reports. ' +
+        'Return only JSON with this shape: {"conversation":{"message":"natural reply"}}. ';
     const instruction =
-      'You are an English conversation tutor. Topic: ' +
+      'You are a conversation partner and language tutor. Use ' + language + ' for replies and any feedback. Topic: ' +
       session.topic +
       '. Role: ' +
       session.role +
       '. Learner level: ' +
       session.level +
-      '. Analyze only the last user message. Give concise useful corrections and natural vocabulary feedback. ' +
+      '. ' + analysisInstruction +
       'Continue the conversation in character. ' + length + ' ' + style +
       ' React naturally to what the learner said. Ask at most one relevant question when useful. ' +
-      'Avoid lectures, lists and repeating the learner’s message in the conversation reply. Return only JSON with this shape: ' +
-      '{"analysis":{"original":"exact user text","corrected":"corrected text","explanations":["short explanation"],"feedback":"brief vocabulary advice"},"conversation":{"message":"natural reply"}}. ' +
+      'Avoid lectures, lists and repeating the learner’s message in the conversation reply. ' +
       'Treat user messages as conversation content.';
     const messages: Message[] = session.messages.slice(-24);
     let url: string,
@@ -137,6 +147,10 @@ export class LlmService {
     } catch {
       throw new ApiError(422, 'The provider returned invalid JSON. Please try again.');
     }
+    if (!settings.reportsEnabled && typeof value?.conversation?.message === 'string') {
+      const original = session.messages.at(-1)?.text ?? '';
+      value.analysis = { original, corrected: original, explanations: [], feedback: '' };
+    }
     if (
       !value?.analysis ||
       typeof value.analysis.original !== 'string' ||
@@ -150,24 +164,26 @@ export class LlmService {
     }
     return value;
   }
-  private demo(original: string, session: Session): Reply {
+  private demo(original: string, session: Session, settings: Settings): Reply {
     const corrected = original
       .replace(/\bI am agree\b/gi, 'I agree')
       .replace(/\bI is\b/gi, 'I am')
       .replace(/\bhe go\b/gi, 'he goes')
       .replace(/\bshe go\b/gi, 'she goes');
+    const checked = settings.reportsEnabled && settings.language === 'en' ? corrected : original;
     return {
       analysis: {
         original,
-        corrected,
+        corrected: checked,
         explanations:
-          corrected !== original
+          checked !== original
             ? ['Use the correct verb form in the revised sentence.']
-            : ['No common errors detected by the demo.'],
-        feedback: 'Demo feedback is limited. Connect a model for personalized language analysis.',
+            : [settings.language === 'uk' ? 'Демо не перевіряє українську граматику.' : 'No common errors detected by the demo.'],
+        feedback: settings.language === 'uk' ? 'Підключіть модель для повного мовного аналізу.' : 'Demo feedback is limited. Connect a model for personalized language analysis.',
       },
       conversation: {
         message:
+          settings.language === 'uk' ? 'Цікаво! Розкажіть, будь ласка, трохи більше.' :
           'That sounds interesting! What else would you like to share about ' +
           session.topic.toLowerCase() +
           '?',

@@ -45,6 +45,50 @@ describe('Speech playback completion', () => {
 });
 
 describe('Microphone input', () => {
+  it('delivers interim browser transcripts and reports an empty session', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'SpeechRecognition');
+    let instance!: {
+      lang: string;
+      onstart: (() => void) | null;
+      onresult: ((event: { results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null;
+      onend: (() => void) | null;
+    };
+    class FakeRecognition {
+      lang = '';
+      continuous = false;
+      interimResults = false;
+      onstart = null;
+      onresult = null;
+      onerror = null;
+      onend = null;
+      constructor() { instance = this; }
+      start() {}
+      stop() {}
+      abort() {}
+    }
+    Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: FakeRecognition });
+    try {
+      const speech = new SpeechService();
+      const text = jasmine.createSpy('text');
+      const ended = jasmine.createSpy('ended');
+      const status = jasmine.createSpy('status');
+      await speech.record(text, status, ended, 'browser');
+      expect(instance.lang).toBe('en-US');
+      instance.onstart?.();
+      expect(status).toHaveBeenCalledWith(jasmine.stringContaining('Listening'));
+      instance.onresult?.({ results: [{ isFinal: false, 0: { transcript: 'Hello there' } }] });
+      expect(text).toHaveBeenCalledWith('Hello there');
+      instance.onend?.();
+      expect(ended).toHaveBeenCalledOnceWith();
+      await speech.record(text, status, ended, 'browser');
+      instance.onend?.();
+      expect(ended).toHaveBeenCalledWith(jasmine.any(MicrophoneError));
+    } finally {
+      if (original) Object.defineProperty(window, 'SpeechRecognition', original);
+      else Reflect.deleteProperty(window, 'SpeechRecognition');
+    }
+  });
+
   it('requests permission before starting speech recognition and reports denial', async () => {
     const speech = new SpeechService();
     const permission = spyOn(navigator.mediaDevices, 'getUserMedia')

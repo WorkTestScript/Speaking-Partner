@@ -1,5 +1,9 @@
 import { Injectable } from '@angular/core';
 import { SpeechAudio, SpeechCache } from './speech-cache';
+import { browserRecognition, BrowserRecognition, recognitionError, splitGoogleText } from './browser-speech';
+import { Settings } from './models';
+import { splitKokoroText } from './tts-chunks';
+import { refineTranscriptSuffix } from './dictation-formatter';
 
 export class MicrophoneError extends Error {
   constructor(message: string) { super(message); }
@@ -7,7 +11,9 @@ export class MicrophoneError extends Error {
 
 @Injectable({ providedIn: 'root' })
 export class SpeechService {
+  private readonly onPageHide = () => this.dispose();
   private asr?: Worker;
+  private offlineAsr?: Worker;
   private tts?: Worker;
   private mic?: MediaStream;
   private capture?: AudioContext;
@@ -22,9 +28,129 @@ export class SpeechService {
   private playbackAttempt = 0;
   private cancelRecord?: () => void;
   private cache = new SpeechCache();
+  private browserAsr?: BrowserRecognition;
+  private browserStartTimer?: ReturnType<typeof setTimeout>;
+  private googleAudio?: HTMLAudioElement;
+  private cancelGoogle?: () => void;
+  private streamSources = new Set<AudioBufferSourceNode>();
+  private streamTimers = new Set<ReturnType<typeof setTimeout>>();
+  private cancelStream?: () => void;
+
+  constructor() {
+    window.addEventListener('pagehide', this.onPageHide);
+  }
+
+  private dispose() {
+    this.stop();
+    this.stopRecording();
+    this.clearCache();
+    this.tts?.terminate();
+    this.tts = undefined;
+    this.resetRecognizer();
+  }
+
+  ngOnDestroy() {
+    window.removeEventListener('pagehide', this.onPageHide);
+    this.dispose();
+  }
 
   async record(onText: (text: string) => void, status: (s: string) => void,
-    ended: (error?: Error) => void) {
+    ended: (error?: Error) => void, engine: Settings['asrEngine'] = 'local', ready?: () => void,
+    language: Settings['language'] = 'en') {
+    if (engine === 'browser' || language === 'uk') {
+      this.recordWithBrowser(onText, status, ended, ready, language);
+      return;
+    }
+    return this.recordLocally(onText, status, ended, ready);
+  }
+
+  private recordWithBrowser(onText: (text: string) => void, status: (s: string) => void,
+    ended: (error?: Error) => void, ready?: () => void, language: Settings['language'] = 'en') {
+    if (!window.isSecureContext) {
+      throw new MicrophoneError('Speech recognition requires HTTPS or localhost.');
+    }
+    const recognition = browserRecognition();
+    if (!recognition) {
+      throw new MicrophoneError('This browser does not support speech recognition. Select the local model in Settings.');
+    }
+    this.stopRecording();
+    this.browserAsr = recognition;
+    recognition.lang = language === 'uk' ? 'uk-UA' : 'en-US';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    let receivedText = false;
+    this.browserStartTimer = setTimeout(() => {
+      if (this.browserAsr !== recognition) return;
+      this.releaseBrowserRecognition(recognition);
+      ended(new MicrophoneError('The browser speech service did not start. Check microphone permissions and internet access, or select the local model.'));
+    }, 12000);
+    recognition.onstart = () => {
+      if (this.browserAsr === recognition) {
+        ready?.();
+        clearTimeout(this.browserStartTimer);
+        status(language === 'uk' ? 'Слухаю українською…' : 'Listening · Speak in English (US)…');
+        this.browserStartTimer = setTimeout(() => {
+          if (this.browserAsr !== recognition || receivedText) return;
+          this.releaseBrowserRecognition(recognition);
+          ended(new MicrophoneError('No transcript was received. Check your selected microphone, browser permissions and internet connection.'));
+        }, 20000);
+      }
+    };
+    recognition.onaudiostart = () => {
+      if (this.browserAsr === recognition) {
+        ready?.();
+        status(language === 'uk' ? 'Мікрофон активний · Говоріть українською…' : 'Microphone active · Speak in English (US)…');
+      }
+    };
+    recognition.onspeechstart = () => {
+      if (this.browserAsr === recognition) status('Speech detected · Waiting for text…');
+    };
+    recognition.onresult = (event) => {
+      if (this.browserAsr !== recognition) return;
+      const parts: string[] = [];
+      for (let i = 0; i < event.results.length; i++) {
+        parts.push(event.results[i][0].transcript.trim());
+      }
+      const text = parts.filter(Boolean).join(' ');
+      if (text) {
+        receivedText = true;
+        clearTimeout(this.browserStartTimer);
+        status('Listening · Transcript received');
+        onText(text);
+      }
+    };
+    recognition.onerror = (event) => {
+      if (this.browserAsr !== recognition) return;
+      this.releaseBrowserRecognition(recognition);
+      ended(new MicrophoneError(event.error === 'no-speech'
+        ? 'No speech was detected. Check your microphone and try again.'
+        : recognitionError(event.error)));
+    };
+    recognition.onend = () => {
+      if (this.browserAsr !== recognition) return;
+      this.releaseBrowserRecognition(recognition);
+      ended(receivedText ? undefined : new MicrophoneError('No speech was detected. Check your microphone and try again.'));
+    };
+    try {
+      status('Starting browser speech recognition…');
+      recognition.start();
+    } catch {
+      this.releaseBrowserRecognition(recognition);
+      throw new MicrophoneError('Browser speech recognition could not start. Check microphone permissions.');
+    }
+  }
+
+  private releaseBrowserRecognition(recognition: BrowserRecognition) {
+    clearTimeout(this.browserStartTimer);
+    this.browserStartTimer = undefined;
+    this.browserAsr = undefined;
+    recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null;
+    recognition.onaudiostart = recognition.onspeechstart = null;
+    try { recognition.abort(); } catch { /* Already stopped. */ }
+  }
+
+  private async recordLocally(onText: (text: string) => void, status: (s: string) => void,
+    ended: (error?: Error) => void, ready?: () => void) {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       throw new MicrophoneError('Microphone access requires HTTPS or localhost in a supported browser.');
     }
@@ -47,8 +173,44 @@ export class SpeechService {
       status(this.loaded ? 'Starting speech recognition…' : 'Loading speech model…');
       await this.startRecognizer(status);
       if (attempt !== this.attempt || !this.recording) return;
+      let latest = '';
+      let refinement: { source: string; text: string } | undefined;
       this.asr!.onmessage = ({ data }) => {
-        if (data.type === 'text') onText(data.text);
+        if (data.type === 'text' && data.text !== latest) {
+          latest = data.text;
+          if (refinement && latest.startsWith(refinement.source)) {
+            onText(refinement.text + latest.slice(refinement.source.length));
+          } else {
+            refinement = undefined;
+            onText(latest);
+          }
+        }
+        if (data.type === 'refine') {
+          try {
+            if (!this.offlineAsr) {
+              const worker = new Worker(new URL('./asr-offline.worker', import.meta.url), { type: 'module' });
+              this.offlineAsr = worker;
+              worker.onmessage = ({ data: result }) => {
+                if (!this.recording || this.offlineAsr !== worker) return;
+                if (result.type === 'progress') status(result.text);
+                if (result.type === 'result' && result.source === latest) {
+                  const text = refineTranscriptSuffix(latest, result.text);
+                  refinement = { source: latest, text };
+                  onText(text);
+                  status('Listening…');
+                }
+                if (result.type === 'unavailable') {
+                  status('Listening · Additional punctuation model unavailable');
+                }
+              };
+              worker.onerror = () => {
+                worker.terminate();
+                if (this.offlineAsr === worker) this.offlineAsr = undefined;
+              };
+            }
+            this.offlineAsr.postMessage(data, [data.samples.buffer]);
+          } catch { /* Streaming recognition remains available. */ }
+        }
         if (data.type === 'error') {
           const error = new MicrophoneError('Speech recognition stopped. Please try the microphone again.');
           this.stopRecording();
@@ -80,7 +242,10 @@ export class SpeechService {
       mute.gain.value = 0;
       this.node.connect(mute).connect(this.capture.destination);
       await this.capture.resume();
-      if (attempt === this.attempt) status('Listening…');
+      if (attempt === this.attempt) {
+        ready?.();
+        status('Listening…');
+      }
     } catch (error) {
       if (attempt !== this.attempt) return;
       this.stopRecording();
@@ -137,8 +302,11 @@ export class SpeechService {
   }
 
   stopRecording() {
+    if (this.browserAsr) this.releaseBrowserRecognition(this.browserAsr);
     ++this.attempt;
     this.recording = false;
+    this.offlineAsr?.terminate();
+    this.offlineAsr = undefined;
     this.cancelRecord?.();
     this.cancelRecord = undefined;
     this.node?.disconnect();
@@ -159,8 +327,18 @@ export class SpeechService {
     this.loaded = false;
   }
 
-  async speak(text: string, voice: string, status: (s: string) => void, speed = 1, pitch = 0, ended?: () => void) {
+  async speak(text: string, voice: string, status: (s: string) => void, speed = 1, pitch = 0, ended?: () => void,
+    engine: Settings['ttsEngine'] = 'kokoro', language: Settings['language'] = 'en') {
     this.stop();
+    if (engine === 'google' || language === 'uk') {
+      await this.speakWithGoogle(text, speed, status, ended, language);
+      return;
+    }
+    const chunks = splitKokoroText(text);
+    if (chunks.length > 1) {
+      await this.speakKokoroStream(chunks, voice, speed, pitch, status, ended);
+      return;
+    }
     const attempt = ++this.playbackAttempt;
     const playback = new AudioContext();
     this.playback = playback;
@@ -215,6 +393,130 @@ export class SpeechService {
     }
   }
 
+  private async speakKokoroStream(chunks: string[], voice: string, speed: number, pitch: number,
+    status: (s: string) => void, ended?: () => void) {
+    const attempt = ++this.playbackAttempt;
+    const playback = new AudioContext();
+    this.playback = playback;
+    try {
+      await playback.resume();
+      if (attempt !== this.playbackAttempt) throw new DOMException('Playback stopped.', 'AbortError');
+      await new Promise<void>((resolve, reject) => {
+        let nextTime = playback.currentTime;
+        let generated = false;
+        const finish = () => {
+          if (!generated || this.streamSources.size || attempt !== this.playbackAttempt) return;
+          this.cancelStream = undefined;
+          this.playback = undefined;
+          void playback.close().catch(() => {});
+          ended?.();
+          resolve();
+        };
+        this.cancelStream = () => reject(new DOMException('Playback stopped.', 'AbortError'));
+        const produce = async () => {
+          for (const chunk of chunks) {
+            // Limit the amount of audio queued ahead of playback.
+            while (nextTime - playback.currentTime > 8 && attempt === this.playbackAttempt) {
+              await new Promise(resolve => setTimeout(resolve, 250));
+            }
+            if (attempt !== this.playbackAttempt) return;
+            let audio = this.cache.get(chunk, voice, speed, pitch);
+            if (!audio) {
+              audio = await this.generate(chunk, voice, speed, pitch, status);
+              if (attempt !== this.playbackAttempt) return;
+              this.cancelSpeak = undefined;
+              this.cache.put(chunk, voice, speed, pitch, audio);
+            }
+            if (attempt !== this.playbackAttempt) return;
+            const buffer = playback.createBuffer(1, audio.samples.length, audio.sampleRate);
+            buffer.copyToChannel(new Float32Array(audio.samples), 0);
+            const source = playback.createBufferSource();
+            source.buffer = buffer;
+            source.connect(playback.destination);
+            this.streamSources.add(source);
+            let timer: ReturnType<typeof setTimeout>;
+            const complete = () => {
+              if (!this.streamSources.delete(source)) return;
+              clearTimeout(timer);
+              this.streamTimers.delete(timer);
+              source.onended = null;
+              source.disconnect();
+              finish();
+            };
+            source.onended = complete;
+            const start = Math.max(nextTime, playback.currentTime + 0.03);
+            source.start(start);
+            nextTime = start + buffer.duration;
+            const checkEnd = () => {
+              if (!this.streamSources.has(source)) return;
+              if (playback.state === 'closed' || playback.currentTime >= start + buffer.duration) complete();
+              else {
+                this.streamTimers.delete(timer);
+                timer = setTimeout(checkEnd, 500);
+                this.streamTimers.add(timer);
+              }
+            };
+            timer = setTimeout(checkEnd, Math.max(100, (nextTime - playback.currentTime) * 1000 + 100));
+            this.streamTimers.add(timer);
+            status('Playing · Generating next segment…');
+          }
+          generated = true;
+          finish();
+        };
+        void produce().catch(reject);
+      });
+    } catch (error) {
+      if (attempt === this.playbackAttempt) this.stop();
+      throw error;
+    }
+  }
+
+  private speakWithGoogle(text: string, speed: number, status: (s: string) => void, ended?: () => void,
+    language: Settings['language'] = 'en') {
+    const chunks = splitGoogleText(text);
+    if (!chunks.length) { ended?.(); return Promise.resolve(); }
+    return new Promise<void>((resolve, reject) => {
+      const audio = new Audio();
+      this.googleAudio = audio;
+      audio.defaultPlaybackRate = speed;
+      audio.playbackRate = speed;
+      const cleanup = () => {
+        audio.onended = audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute('src');
+        if (this.googleAudio === audio) this.googleAudio = undefined;
+        this.cancelGoogle = undefined;
+      };
+      this.cancelGoogle = () => {
+        cleanup();
+        reject(new DOMException('Playback stopped.', 'AbortError'));
+      };
+      const fail = () => {
+        if (this.googleAudio !== audio) return;
+        cleanup();
+        reject(new Error('Google Translate audio is unavailable. Check your connection or select Kokoro in Settings.'));
+      };
+      const next = () => {
+        if (this.googleAudio !== audio) return;
+        const chunk = chunks.shift();
+        if (!chunk) {
+          cleanup();
+          ended?.();
+          resolve();
+          return;
+        }
+        audio.src = 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' +
+          (language === 'uk' ? 'uk' : 'en-US') + '&q=' + encodeURIComponent(chunk);
+        audio.playbackRate = speed;
+        void audio.play().catch(fail);
+      };
+      audio.onended = next;
+      audio.onerror = fail;
+      status('Playing Google Translate audio…');
+      next();
+    });
+  }
+
   private generate(text: string, voice: string, speed: number, pitch: number, status: (s: string) => void) {
     this.tts ??= new Worker(new URL('./tts.worker', import.meta.url), { type: 'module' });
     return new Promise<SpeechAudio>((resolve, reject) => {
@@ -234,7 +536,17 @@ export class SpeechService {
   }
 
   stop() {
+    this.cancelGoogle?.();
     ++this.playbackAttempt;
+    this.cancelStream?.();
+    this.cancelStream = undefined;
+    for (const source of this.streamSources) {
+      source.onended = null;
+      try { source.stop(); source.disconnect(); } catch { /* Already stopped. */ }
+    }
+    this.streamSources.clear();
+    for (const timer of this.streamTimers) clearTimeout(timer);
+    this.streamTimers.clear();
     clearTimeout(this.playbackTimer);
     this.playbackTimer = undefined;
     if (this.cancelSpeak) {

@@ -7,6 +7,22 @@ describe('LlmService', () => {
     ...structuredClone(DEFAULT_SESSION),
     messages: [{ role: 'user' as const, text: 'I am agree.' }],
   };
+  it('requests only a Ukrainian conversation when reports are disabled', async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.model = 'openai/gpt-oss-20b';
+    settings.keys.groq = 'test';
+    settings.language = 'uk';
+    settings.reportsEnabled = false;
+    const request = spyOn(window, 'fetch').and.resolveTo(new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ conversation: { message: 'Вітаю!' } }) } }],
+    })));
+    const result = await service.reply(session, settings);
+    const body = JSON.parse(request.calls.mostRecent().args[1]!.body as string);
+    expect(body.messages[0].content).toContain('Use Ukrainian');
+    expect(body.messages[0].content).toContain('Do not analyze grammar');
+    expect(body.messages[0].content).not.toContain('"analysis":');
+    expect(result.reply.conversation.message).toBe('Вітаю!');
+  });
 
   it('returns a separate demo report and conversation', async () => {
     const result = await service.reply(session, structuredClone(DEFAULT_SETTINGS));
