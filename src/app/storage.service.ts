@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { DEFAULT_SESSION, DEFAULT_SETTINGS, migrateSettings, ReportHistoryItem, Session, Settings } from './models';
+import { DEFAULT_SESSION, DEFAULT_SETTINGS, ensureSessionId, migrateSettings, ReportHistoryItem, Session, Settings } from './models';
 
 const REPORT_HISTORY_LIMIT = 20;
 
@@ -46,11 +46,55 @@ export class StorageService {
     await this.write('history', []);
   }
   async history(): Promise<Session[]> {
-    return this.read<Session[]>('history', []);
+    const stored = await this.read<Session[]>('history', []);
+    const seenIds = new Set<string>();
+    const seenLegacy = new Set<string>();
+    const unique = stored.filter(item => {
+      const hadId = !!item.id;
+      const session = ensureSessionId(item);
+      const legacyKey = JSON.stringify([session.topic, session.role, session.messages.map(m => [m.role, m.text])]);
+      if (seenIds.has(session.id!)) return false;
+      if (!hadId && seenLegacy.has(legacyKey)) return false;
+      seenIds.add(session.id!);
+      if (!hadId) seenLegacy.add(legacyKey);
+      return true;
+    });
+    if (unique.length !== stored.length || unique.some((item, index) => item.id !== stored[index]?.id)) {
+      await this.write('history', unique);
+    }
+    return unique;
   }
   async archive(session: Session): Promise<void> {
-    const history = await this.history();
-    await this.write('history', [structuredClone(session), ...history]);
+    const snapshot = structuredClone(ensureSessionId(session));
+    await this.history();
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('data', 'readwrite');
+      const store = tx.objectStore('data');
+      const request = store.get('history');
+      request.onsuccess = () => {
+        const history: Session[] = request.result ?? [];
+        store.put([snapshot, ...history.filter(item => item.id !== snapshot.id)].slice(0, 100), 'history');
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  async removeFromHistory(id: string): Promise<void> {
+    await this.history();
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('data', 'readwrite');
+      const store = tx.objectStore('data');
+      const request = store.get('history');
+      request.onsuccess = () => store.put(
+        ((request.result ?? []) as Session[]).filter(item => item.id !== id), 'history',
+      );
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
   }
   async reportHistory(): Promise<ReportHistoryItem[]> {
     const saved = await this.read<ReportHistoryItem[] | null>('report-history', null);

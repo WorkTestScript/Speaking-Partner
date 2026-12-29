@@ -34,15 +34,22 @@ const ukrainianCommands: Record<string, string> = {
   'дефіс': '-', 'тире': '—', 'скісна риска': '/', 'відкрити дужки': '(',
   'закрити дужки': ')', 'відкрити лапки': '“', 'закрити лапки': '”',
 };
-export type VoiceAction = 'send' | 'clean' | 'stop';
+export type VoiceAction = 'send' | 'clean' | 'stop' | 'undo';
 export function trailingVoiceAction(raw: string, language: 'en' | 'uk' = 'en'): { action: VoiceAction; text: string } | null {
   const match = (language === 'uk'
-    ? /(?:^|\s)(надіслати|очистити|стоп)(?:\s*[.!?,;:])*\s*$/iu
-    : /(?:^|\s)(send|clean|stop)(?:\s*[.!?,;:])*\s*$/i).exec(raw);
+    ? /(?:^|\s)(надіслати|очистити|стоп|скасувати)(?:\s*[.!?,;:])*\s*$/iu
+    : /(?:^|\s)(send|clean|stop|undo)(?:\s*[.!?,;:])*\s*$/i).exec(raw);
   if (!match) return null;
-  const action = ({ 'надіслати': 'send', 'очистити': 'clean', 'стоп': 'stop' } as Record<string, VoiceAction>)[match[1].toLowerCase()]
+  const action = ({ 'надіслати': 'send', 'очистити': 'clean', 'стоп': 'stop', 'скасувати': 'undo' } as Record<string, VoiceAction>)[match[1].toLowerCase()]
     ?? match[1].toLowerCase() as VoiceAction;
   return { action, text: raw.slice(0, match.index).trim() };
+}
+
+export function undoLastDictationUnit(text: string): string {
+  const trimmed = text.trimEnd();
+  if (!trimmed) return '';
+  if (/[\p{P}]$/u.test(trimmed)) return trimmed.slice(0, -1).trimEnd();
+  return trimmed.replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*(?:-[\p{L}\p{N}]+)*$/u, '').trimEnd();
 }
 
 // Recognition results contain the entire session. Keep only words spoken

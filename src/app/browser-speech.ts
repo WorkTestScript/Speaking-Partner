@@ -44,17 +44,27 @@ export function recognitionError(code: string): string {
   }
 }
 
-export function splitGoogleText(text: string, limit = 100): string[] {
+export function splitGoogleText(text: string, maxCharacters = 100): string[] {
   let remaining = text.trim();
   const chunks: string[] = [];
-  while (remaining.length > limit) {
-    const head = remaining.slice(0, limit);
-    const punctuation = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
-    const space = head.lastIndexOf(' ');
-    const cut = punctuation > limit / 2 ? punctuation + 1 : space > 0 ? space : limit;
+  const punctuation = /[,;:.!?…]+(?:["”’')\]]*)|[—–]/u;
+  while (remaining) {
+    const mark = punctuation.exec(remaining);
+    if (mark && mark.index + mark[0].length <= maxCharacters) {
+      const cut = mark.index + mark[0].length;
+      chunks.push(remaining.slice(0, cut).trim());
+      remaining = remaining.slice(cut).trim();
+      continue;
+    }
+    if (remaining.length <= maxCharacters) {
+      chunks.push(remaining);
+      break;
+    }
+    const head = remaining.slice(0, maxCharacters + 1);
+    let cut = head.lastIndexOf(' ');
+    if (cut <= 0) cut = maxCharacters;
     chunks.push(remaining.slice(0, cut).trim());
     remaining = remaining.slice(cut).trim();
   }
-  if (remaining) chunks.push(remaining);
-  return chunks;
+  return chunks.filter(Boolean);
 }

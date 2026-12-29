@@ -3,6 +3,8 @@ import { FormsModule } from '@angular/forms';
 import {
   DEFAULT_SESSION,
   DEFAULT_SETTINGS,
+  createSessionId,
+  ensureSessionId,
   hydrateCorrections,
   MODELS,
   Provider,
@@ -16,7 +18,7 @@ import { LlmService } from './llm.service';
 import { SpeechService } from './speech.service';
 import { WordDiffPipe } from './word-diff.pipe';
 import { TranslatePipe } from './i18n';
-import { addMissingPunctuation, DictationFormatter, localPunctuationSuffix, localSpeechWords, PUNCTUATION_COMMANDS, trailingVoiceAction, transcriptAfterAnchor } from './dictation-formatter';
+import { addMissingPunctuation, DictationFormatter, localPunctuationSuffix, localSpeechWords, PUNCTUATION_COMMANDS, trailingVoiceAction, transcriptAfterAnchor, undoLastDictationUnit } from './dictation-formatter';
 
 @Component({
   selector: 'app-root',
@@ -45,10 +47,12 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
     { command: 'надіслати', description: 'Send your message' },
     { command: 'очистити', description: 'Clear the input' },
     { command: 'стоп', description: 'Stop the microphone' },
+    { command: 'скасувати', description: 'Undo the last word or punctuation mark' },
   ] : [
     { command: 'send', description: 'Send your message' },
     { command: 'clean', description: 'Clear the input' },
     { command: 'stop', description: 'Stop the microphone' },
+    { command: 'undo', description: 'Undo the last word or punctuation mark' },
   ]; }
   setLanguage(language: Settings['language']) {
     if (language === this.settings.language || this.busy) return;
@@ -178,6 +182,7 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
       this.storage.settings(),
       this.storage.session(),
     ]);
+    ensureSessionId(this.session);
     hydrateCorrections(this.session);
     document.documentElement.lang = this.settings.language;
     this.ready = true;
@@ -204,6 +209,7 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
     try {
       await Promise.all([
         this.storage.write('session', this.session),
+        ...(this.session.messages.length ? [this.storage.archive(this.session)] : []),
         this.saveSettings(),
       ]);
     } catch {
@@ -444,6 +450,14 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
           this.punctuationDraft = '';
           return;
         }
+        if (command.action === 'undo') {
+          this.input = undoLastDictationUnit(text);
+          this.dictationPrefix = this.input;
+          this.dictationAnchor = raw;
+          this.punctuationAnchor = '';
+          this.punctuationDraft = '';
+          return;
+        }
         if (command.action === 'stop') this.handsFree.set(false);
         this.stopMicrophone();
         this.input = text;
@@ -564,7 +578,7 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
       confirmLabel: 'Start new session', cancelLabel: 'Cancel',
     })) return;
     if (this.session.messages.length) await this.storage.archive(this.session);
-    this.session = { ...this.session, messages: [], report: null };
+    this.session = { ...this.session, id: createSessionId(), messages: [], report: null };
     this.input = '';
     this.error = '';
     this.status = '';
@@ -582,7 +596,10 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
     this.error = '';
     const cleared = { ...this.session, messages: [], report: null };
     try {
-      await this.storage.write('session', cleared);
+      await Promise.all([
+        this.storage.write('session', cleared),
+        this.session.id ? this.storage.removeFromHistory(this.session.id) : Promise.resolve(),
+      ]);
       this.stopAudio();
       this.speech.clearCache();
       this.session = cleared;
@@ -612,6 +629,8 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
     this.session = updated;
     try {
       await this.storage.write('session', updated);
+      if (updated.messages.length) await this.storage.archive(updated);
+      else if (updated.id) await this.storage.removeFromHistory(updated.id);
       this.speech.clearCache();
       this.status = '';
       this.speechStatus = '';
@@ -625,6 +644,26 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
   async showHistory() {
     this.history = await this.storage.history();
     this.historyOpen = true;
+  }
+  historyPreview(item: Session) {
+    const message = item.messages.find(entry => entry.role === 'user')?.text?.trim();
+    if (!message) return this.settings.language === 'uk' ? 'Порожній чат' : 'Empty conversation';
+    return message.length > 96 ? message.slice(0, 93).trimEnd() + '…' : message;
+  }
+  async deleteHistorySession(session: Session) {
+    if (!session.id || session.id === this.session.id) return;
+    if (!await this.openNotice({
+      title: 'Delete saved chat',
+      message: 'Delete this chat from session history?',
+      confirmLabel: 'Delete chat',
+      cancelLabel: 'Cancel',
+    })) return;
+    try {
+      await this.storage.removeFromHistory(session.id);
+      this.history = this.history.filter(item => item.id !== session.id);
+    } catch {
+      this.showInformation('Could not delete saved chat', 'The chat could not be removed from history. Please try again.');
+    }
   }
   async showReportHistory() {
     this.reportHistory = await this.storage.reportHistory();

@@ -476,15 +476,28 @@ export class SpeechService {
     const chunks = splitGoogleText(text);
     if (!chunks.length) { ended?.(); return Promise.resolve(); }
     return new Promise<void>((resolve, reject) => {
-      const audio = new Audio();
+      let index = 0;
+      let audio = new Audio();
+      let prefetched: HTMLAudioElement | undefined;
+      const url = (chunk: string) => 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' +
+        (language === 'uk' ? 'uk' : 'en-US') + '&q=' + encodeURIComponent(chunk);
+      const prepare = (element: HTMLAudioElement, chunk: string) => {
+        element.preload = 'auto';
+        element.defaultPlaybackRate = speed;
+        element.playbackRate = speed;
+        element.src = url(chunk);
+        element.load();
+      };
       this.googleAudio = audio;
-      audio.defaultPlaybackRate = speed;
-      audio.playbackRate = speed;
       const cleanup = () => {
-        audio.onended = audio.onerror = null;
-        audio.pause();
-        audio.removeAttribute('src');
-        if (this.googleAudio === audio) this.googleAudio = undefined;
+        for (const element of [audio, prefetched]) {
+          if (!element) continue;
+          element.onended = element.onerror = null;
+          element.pause();
+          element.removeAttribute('src');
+          element.load();
+        }
+        this.googleAudio = undefined;
         this.cancelGoogle = undefined;
       };
       this.cancelGoogle = () => {
@@ -492,28 +505,43 @@ export class SpeechService {
         reject(new DOMException('Playback stopped.', 'AbortError'));
       };
       const fail = () => {
-        if (this.googleAudio !== audio) return;
+        if (this.googleAudio !== audio && this.googleAudio !== prefetched) return;
         cleanup();
         reject(new Error('Google Translate audio is unavailable. Check your connection or select Kokoro in Settings.'));
       };
-      const next = () => {
-        if (this.googleAudio !== audio) return;
-        const chunk = chunks.shift();
-        if (!chunk) {
+      const preloadNext = () => {
+        if (index + 1 < chunks.length && !prefetched) {
+          prefetched = new Audio();
+          prefetched.onerror = fail;
+          prepare(prefetched, chunks[index + 1]);
+        }
+      };
+      const advance = () => {
+        if (!prefetched) {
           cleanup();
           ended?.();
           resolve();
           return;
         }
-        audio.src = 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' +
-          (language === 'uk' ? 'uk' : 'en-US') + '&q=' + encodeURIComponent(chunk);
+        audio.onended = audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio = prefetched;
+        prefetched = undefined;
+        index++;
+        this.googleAudio = audio;
+        audio.onended = advance;
+        audio.onerror = fail;
+        preloadNext();
         audio.playbackRate = speed;
         void audio.play().catch(fail);
       };
-      audio.onended = next;
+      audio.onended = advance;
       audio.onerror = fail;
       status('Playing Google Translate audio…');
-      next();
+      prepare(audio, chunks[0]);
+      preloadNext();
+      void audio.play().catch(fail);
     });
   }
 

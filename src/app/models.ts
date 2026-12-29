@@ -38,6 +38,7 @@ export interface Reply {
   conversation: { message: string };
 }
 export interface Session {
+  id?: string;
   topic: string;
   role: string;
   level: string;
@@ -45,6 +46,15 @@ export interface Session {
   responseStyle: 'casual' | 'neutral' | 'formal';
   messages: Message[];
   report: Report | null;
+}
+export function createSessionId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+export function ensureSessionId(session: Session): Session {
+  session.id ||= createSessionId();
+  return session;
 }
 export function hydrateCorrections(session: Session): Session {
   session.responseLength ??= DEFAULT_SESSION.responseLength;

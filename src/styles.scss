@@ -35,4 +35,25 @@ a {
 }
 .report-toggle[aria-pressed='true'] { background: #e5f2ec; color: #116b60; }
 .report .panel-header .section-title { flex: 1; }
+.history-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 52px 12px 12px;
+  border: 1px solid #dce5e0;
+  border-radius: 10px;
+}
+.history-restore { display: block; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; }
+.history-item strong { display: block; padding-right: 8px; }
+.history-item span { display: block; margin-top: 4px; color: #63756d; font-size: 12px; }
+.history-item .history-preview { color: #273b33; font-size: 13px; line-height: 1.4; }
+.history-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: #61736b;
+}
+.history-delete:not(:disabled):hover { background: #f7e8e8; color: #9c3e3e; }
+.history-delete:disabled { opacity: .35; }
 .reports-off { text-align: center; }

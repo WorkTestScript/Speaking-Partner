@@ -1,6 +1,14 @@
 import { Pipe, PipeTransform } from '@angular/core';
 
 const uk: Record<string, string> = {
+  'messages': 'повідомлень',
+  'Empty conversation': 'Порожній чат',
+  'Delete saved chat': 'Видалити збережений чат',
+  'Delete chat': 'Видалити чат',
+  'Delete this chat from session history?': 'Видалити цей чат з історії сесій?',
+  'Could not delete saved chat': 'Не вдалося видалити збережений чат',
+  'The chat could not be removed from history. Please try again.': 'Не вдалося видалити чат з історії. Спробуйте ще раз.',
+  'Undo the last word or punctuation mark': 'Скасувати останнє слово або знак пунктуації',
   'Clear report history': 'Очистити історію звітів', 'Clear archive': 'Очистити архів',
   'All saved reports will be permanently removed from the report archive. The current chat will remain.': 'Усі збережені звіти буде безповоротно видалено з архіву. Поточний чат залишиться.',
   'Could not clear report history': 'Не вдалося очистити історію звітів',
