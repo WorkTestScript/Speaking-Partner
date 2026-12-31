@@ -47,12 +47,14 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
     { command: 'надіслати', description: 'Send your message' },
     { command: 'очистити', description: 'Clear the input' },
     { command: 'стоп', description: 'Stop the microphone' },
-    { command: 'скасувати', description: 'Undo the last word or punctuation mark' },
+    { command: 'видалити', description: 'Undo the last word or punctuation mark' },
+    { command: 'знову', description: 'Replay the last AI message' },
   ] : [
     { command: 'send', description: 'Send your message' },
     { command: 'clean', description: 'Clear the input' },
     { command: 'stop', description: 'Stop the microphone' },
-    { command: 'undo', description: 'Undo the last word or punctuation mark' },
+    { command: 'delete', description: 'Undo the last word or punctuation mark' },
+    { command: 'again', description: 'Replay the last AI message' },
   ]; }
   setLanguage(language: Settings['language']) {
     if (language === this.settings.language || this.busy) return;
@@ -195,9 +197,6 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
       this.error = 'The session setup visibility could not be saved.';
     }
   }
-  get availableModels() {
-    return this.models.filter((m) => !!this.settings.keys[m.provider]);
-  }
   get latestReply() {
     return this.session.messages.filter((m) => m.role === 'assistant').at(-1)?.text ?? '';
   }
@@ -225,8 +224,6 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
     this.visibleKeys.clear();
   }
   async updateSettings() {
-    if (!this.availableModels.some((m) => m.id === this.settings.model))
-      this.settings.model = 'demo';
     await this.saveSettings();
   }
   private saveSettings() {
@@ -456,6 +453,12 @@ export class App implements OnInit, AfterViewChecked, OnDestroy {
           this.dictationAnchor = raw;
           this.punctuationAnchor = '';
           this.punctuationDraft = '';
+          return;
+        }
+        if (command.action === 'again') {
+          this.stopMicrophone();
+          this.input = text;
+          void this.speak();
           return;
         }
         if (command.action === 'stop') this.handsFree.set(false);

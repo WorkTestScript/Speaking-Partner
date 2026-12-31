@@ -13,8 +13,6 @@ export class ApiError extends Error {
 export class LlmService {
   async reply(session: Session, settings: Settings): Promise<{ reply: Reply; model: string }> {
     const original = session.messages.at(-1)?.text ?? '';
-    if (settings.model === 'demo')
-      return { reply: this.demo(original, session, settings), model: 'Demo mode' };
     const primary = MODELS.find((m) => m.id === settings.model);
     if (!primary || !settings.keys[primary.provider])
       throw new Error('Add an API key for the selected model in Settings.');
@@ -163,31 +161,5 @@ export class LlmService {
       throw new ApiError(422, 'The provider returned an incomplete response. Please try again.');
     }
     return value;
-  }
-  private demo(original: string, session: Session, settings: Settings): Reply {
-    const corrected = original
-      .replace(/\bI am agree\b/gi, 'I agree')
-      .replace(/\bI is\b/gi, 'I am')
-      .replace(/\bhe go\b/gi, 'he goes')
-      .replace(/\bshe go\b/gi, 'she goes');
-    const checked = settings.reportsEnabled && settings.language === 'en' ? corrected : original;
-    return {
-      analysis: {
-        original,
-        corrected: checked,
-        explanations:
-          checked !== original
-            ? ['Use the correct verb form in the revised sentence.']
-            : [settings.language === 'uk' ? 'Демо не перевіряє українську граматику.' : 'No common errors detected by the demo.'],
-        feedback: settings.language === 'uk' ? 'Підключіть модель для повного мовного аналізу.' : 'Demo feedback is limited. Connect a model for personalized language analysis.',
-      },
-      conversation: {
-        message:
-          settings.language === 'uk' ? 'Цікаво! Розкажіть, будь ласка, трохи більше.' :
-          'That sounds interesting! What else would you like to share about ' +
-          session.topic.toLowerCase() +
-          '?',
-      },
-    };
   }
 }

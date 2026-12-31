@@ -86,7 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'en',
   reportsEnabled: true,
   keys: { gemini: '', groq: '', openrouter: '' },
-  model: 'demo',
+  model: 'gemini-3.1-flash-lite',
   voice: 'af_heart',
   asrEngine: 'browser',
   ttsEngine: 'google',
@@ -99,6 +99,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   const { localAutoPunctuation: _legacyPunctuation, ...current } = saved as Partial<Settings> & { localAutoPunctuation?: boolean };
   const replaceLegacyModel = (id: string) =>
     id === 'llama-3.3-70b-versatile' ? 'openai/gpt-oss-20b' : id;
+  const requestedModel = replaceLegacyModel(saved.model ?? DEFAULT_SETTINGS.model);
   return {
     ...structuredClone(DEFAULT_SETTINGS),
     ...current,
@@ -107,7 +108,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
     keys: { ...DEFAULT_SETTINGS.keys, ...saved.keys },
     asrEngine: saved.asrEngine === 'local' ? 'local' : 'browser',
     ttsEngine: saved.ttsEngine === 'kokoro' ? 'kokoro' : 'google',
-    model: replaceLegacyModel(saved.model ?? DEFAULT_SETTINGS.model),
+    model: MODELS.some((model) => model.id === requestedModel) ? requestedModel : DEFAULT_SETTINGS.model,
     fallback: [...new Set((saved.fallback ?? DEFAULT_SETTINGS.fallback).map(replaceLegacyModel))],
   };
 }

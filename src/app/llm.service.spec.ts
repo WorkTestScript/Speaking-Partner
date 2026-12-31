@@ -24,11 +24,9 @@ describe('LlmService', () => {
     expect(result.reply.conversation.message).toBe('Вітаю!');
   });
 
-  it('returns a separate demo report and conversation', async () => {
-    const result = await service.reply(session, structuredClone(DEFAULT_SETTINGS));
-    expect(result.reply.analysis.corrected).toBe('I agree.');
-    expect(result.reply.conversation.message.length).toBeGreaterThan(0);
-    expect(result.model).toBe('Demo mode');
+  it('requires an API key for the selected model', async () => {
+    await expectAsync(service.reply(session, structuredClone(DEFAULT_SETTINGS)))
+      .toBeRejectedWithError('Add an API key for the selected model in Settings.');
   });
   it('passes the selected conversation length and style to the model', async () => {
     const settings = structuredClone(DEFAULT_SETTINGS);

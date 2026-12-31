@@ -76,8 +76,7 @@
         >
         <label
           >{{ "LLM model" | tr:settings.language }}<select [(ngModel)]="settings.model" (ngModelChange)="persist()">
-            <option value="demo">{{ "Demo mode" | tr:settings.language }}</option>
-            @for (model of availableModels; track model.id) {
+            @for (model of models; track model.id) {
               <option [value]="model.id">{{ model.label }}</option>
             }
           </select></label
@@ -103,7 +102,7 @@
         <div class="conversation-content">
         <div class="panel-header">
           <span class="pill"
-            ><span class="dot"></span> {{ (settings.model === 'demo' ? "Demo" : "Ready") | tr:settings.language }}</span
+            ><span class="dot"></span> {{ "Ready" | tr:settings.language }}</span
           >
           <div class="section-title"><h2>{{ "AI Conversation" | tr:settings.language }}</h2></div>
           <button class="quiet clear-chat" (click)="clearConversation()"
@@ -230,11 +229,6 @@
           </div>
         </div>
         </div>
-        @if (error) {
-          <div class="conversation-notices">
-            <p class="error" role="alert">{{ error | tr:settings.language }}</p>
-          </div>
-        }
       </section>
       <section class="card report">
         <div class="panel-header">
@@ -303,6 +297,7 @@
         <div class="report-footer" role="status" aria-live="polite">
           @if (speechStatus) { <span class="status">{{ speechStatus | tr:settings.language }}</span> }
           @if (speechError()) { <span class="error">{{ speechError() | tr:settings.language }}</span> }
+          @if (error) { <span class="error" role="alert">{{ error | tr:settings.language }}</span> }
         </div>
       </section>
     </div>
@@ -347,7 +342,11 @@
     >
       <div class="dialog-head">
         <h2>{{ "Settings" | tr:settings.language }}</h2>
-        <button class="icon-button" (click)="closeSettings()" [attr.aria-label]="&quot;Close&quot; | tr:settings.language">×</button>
+        <button class="icon-button" (click)="closeSettings()" [attr.aria-label]="'Close' | tr:settings.language">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="m7 7 10 10M17 7 7 17" />
+          </svg>
+        </button>
       </div>
       <h3>{{ "API providers" | tr:settings.language }}</h3>
       @for (provider of providers; track provider.id) {
@@ -449,7 +448,11 @@
       (click)="$event.stopPropagation()" (keydown.escape)="reportHistoryOpen = false">
       <div class="dialog-head">
         <h2>{{ "Report history" | tr:settings.language }}</h2>
-        <button class="icon-button" (click)="reportHistoryOpen = false" [attr.aria-label]="&quot;Close report history&quot; | tr:settings.language">×</button>
+        <button class="icon-button" (click)="reportHistoryOpen = false" [attr.aria-label]="'Close report history' | tr:settings.language">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="m7 7 10 10M17 7 7 17" />
+          </svg>
+        </button>
       </div>
       @if (!reportHistory.length) {
         <p class="hint">{{ "No saved reports yet." | tr:settings.language }}</p>
@@ -487,7 +490,11 @@
     >
       <div class="dialog-head">
         <h2>{{ "Session history" | tr:settings.language }}</h2>
-        <button class="icon-button" (click)="historyOpen = false" [attr.aria-label]="&quot;Close&quot; | tr:settings.language">×</button>
+        <button class="icon-button" (click)="historyOpen = false" [attr.aria-label]="'Close' | tr:settings.language">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="m7 7 10 10M17 7 7 17" />
+          </svg>
+        </button>
       </div>
       @if (!history.length) {
         <p class="hint">{{ "No saved sessions yet." | tr:settings.language }}</p>

@@ -34,13 +34,14 @@ const ukrainianCommands: Record<string, string> = {
   'дефіс': '-', 'тире': '—', 'скісна риска': '/', 'відкрити дужки': '(',
   'закрити дужки': ')', 'відкрити лапки': '“', 'закрити лапки': '”',
 };
-export type VoiceAction = 'send' | 'clean' | 'stop' | 'undo';
+export type VoiceAction = 'send' | 'clean' | 'stop' | 'undo' | 'again';
 export function trailingVoiceAction(raw: string, language: 'en' | 'uk' = 'en'): { action: VoiceAction; text: string } | null {
   const match = (language === 'uk'
-    ? /(?:^|\s)(надіслати|очистити|стоп|скасувати)(?:\s*[.!?,;:])*\s*$/iu
-    : /(?:^|\s)(send|clean|stop|undo)(?:\s*[.!?,;:])*\s*$/i).exec(raw);
+    ? /(?:^|\s)(надіслати|очистити|стоп|видалити|again|знову)(?:\s*[.!?,;:])*\s*$/iu
+    : /(?:^|\s)(send|clean|stop|delete|again)(?:\s*[.!?,;:])*\s*$/i).exec(raw);
   if (!match) return null;
-  const action = ({ 'надіслати': 'send', 'очистити': 'clean', 'стоп': 'stop', 'скасувати': 'undo' } as Record<string, VoiceAction>)[match[1].toLowerCase()]
+  const action = ({ 'надіслати': 'send', 'очистити': 'clean', 'стоп': 'stop', 'видалити': 'undo',
+    delete: 'undo', 'знову': 'again', again: 'again' } as Record<string, VoiceAction>)[match[1].toLowerCase()]
     ?? match[1].toLowerCase() as VoiceAction;
   return { action, text: raw.slice(0, match.index).trim() };
 }

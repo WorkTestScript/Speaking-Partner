@@ -140,18 +140,14 @@ describe('App', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('input[min="-4"]')).toBeNull();
   });
-  it('adds a demo turn and report', async () => {
+  it('requires a provider key when sending a message', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.componentInstance.input = 'I am agree.';
     await fixture.componentInstance.send();
-    expect(fixture.componentInstance.session.messages.length).toBe(2);
-    expect(fixture.componentInstance.session.report?.corrected).toBe('I agree.');
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.message.user .changed-original')?.textContent).toContain('am');
-    expect(fixture.nativeElement.querySelector('.report .small-label')?.textContent).toContain('Suggested correction');
-    expect(fixture.nativeElement.querySelector('.report-body')?.textContent).not.toContain('I am agree.');
+    expect(fixture.componentInstance.session.messages.length).toBe(0);
+    expect(fixture.componentInstance.error).toContain('Add an API key');
   });
   it('saves a report and opens report history from the report panel', async () => {
     const storage = TestBed.inject(StorageService);
